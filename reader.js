@@ -237,11 +237,15 @@ function trackScroll(){
 }
 addEventListener('scroll',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(trackScroll)},{passive:true})
 function lines(b,n,dual){
- let html='',opened=false,active=0
+ // 1·9장이 아닌 장의 첫머리 바스말라는 절 번호가 없다. Tanzil 원문은 이를 1절 앞에 붙여 두므로 대조 화면에서만 나누어 보인다.
+ let html='',opened=false,active=0,opening=false
+ const first=dual?original[n-1][0].split(' '):[]
  function closeLine(){if(opened)html+='</div>';opened=false}
  function closePair(){
   if(!active)return
-  html+='</div><div class="arabic" dir="rtl" lang="ar"><small dir="ltr">'+n+':'+active+'</small>'+esc(original[n-1][active-1])+'</div></div>'
+  const label=active==='opening'?'':'<small dir="ltr">'+n+':'+active+'</small>'
+  const text=active==='opening'?first.slice(0,4).join(' '):active===1&&opening?first.slice(4).join(' '):original[n-1][active-1]
+  html+='</div><div class="arabic" dir="rtl" lang="ar">'+label+esc(text)+'</div></div>'
   active=0
  }
  for(const [d,a,t] of b.rows){
@@ -249,6 +253,9 @@ function lines(b,n,dual){
   if(dual&&(a||t.startsWith('#'))){
    closePair()
    if(a){active=a;html+='<div class="pair"><div class="ko">'}
+  }
+  if(dual&&!a&&!active&&!opening&&t&&!t.startsWith('#')){
+   closeLine();opening=true;active='opening';html+='<div class="pair"><div class="ko">'
   }
   if(!opened){
    html+='<div class="'+(d>=2?'poem':'line')+'" style="'+(d===1?'text-indent:1em':'padding-left:'+Math.max(d,0)+'em')+'">'
