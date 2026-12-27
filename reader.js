@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s),main=$('main'),nav=$('nav'),find=$('#find'),dlg=$('dialog'),store=localStorage
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-let marks=JSON.parse(store.qBookmarks||'[]'),notes=[],tab=0
+let marks=JSON.parse(store.qBookmarks||'[]'),notes=[]
 const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,auto:false,debug:false}
 // Migrate only previously shipped defaults. Preserve custom reader choices.
 if(!store.qrEdition2){
@@ -479,8 +479,16 @@ function introPage(){
  main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'+noteList()
  syncChapters(0)
 }
+const sorts={
+ number:['장 순서',(a,b)=>a.i-b.i],
+ revealed:['계시 순서',(a,b)=>a.x.order-b.x.order],
+ name:['가나다순',(a,b)=>a.x.name.localeCompare(b.x.name,'ko')]
+}
+let sort=Object.hasOwn(sorts,store.qSort)?store.qSort:'number'
 function surahView(){
- return '<div id="tools"><h2>수라 <small>114장</small></h2><button id="sort">'+(tab?'이름순':'장 순서')+' ⇅</button></div><div class="grid">'+books.map((x,i)=>({x,i})).sort((a,b)=>tab?a.x.name.localeCompare(b.x.name,'ko'):a.i-b.i).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'
+ const options=Object.entries(sorts).map(([k,[label]])=>'<option value="'+k+'"'+(k===sort?' selected':'')+'>'+label+'</option>').join('')
+ const about=sort==='revealed'?'<p class="orderNote">각 장의 첫 절이 내려온 때를 기준으로 한 전통적인 순서예요. 자료에 따라 조금씩 달라요.</p>':''
+ return '<div id="tools"><h2>수라 <small>114장</small></h2><select id="sort" aria-label="정렬 순서">'+options+'</select></div>'+about+'<div class="grid">'+books.map((x,i)=>({x,i})).sort(sorts[sort][1]).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절'+(sort==='revealed'?' · '+x.order+'번째 계시':'')+'</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'
 }
 function verseView(last,verse){
  const n=picked||last
@@ -515,6 +523,7 @@ function render(preserve=false){
  const introLink='<button class="introLink" data-go="intro"><strong>서론</strong><span>번역 원칙과 작업의 기록</span><b>›</b></button>'
  const tabs='<div class="segments" id="views" role="group" aria-label="찾아가기">'+Object.entries(views).map(([k,label])=>'<button data-view="'+k+'" aria-pressed="'+(k===view)+'">'+label+'</button>').join('')+'</div>'
  main.innerHTML=resume+introLink+tabs+(view==='juz'?juzView():view==='verse'?verseView(last,verse):surahView())
+ if(view==='surah')$('#sort').onchange=e=>{sort=store.qSort=e.target.value;keepScroll(render);if(pointer==='key')$('#sort').focus({preventScroll:true})}
  if(view==='verse')$('.pick').onchange=e=>{picked=Number(e.target.value);keepScroll(render)}
  if(locate){
   const el=main.querySelector('.grid [data-go="'+locate+'"]')
@@ -537,7 +546,6 @@ document.onclick=e=>{
  let el=e.target.closest('button,sup');if(!el)return
  let d=el.dataset
  if('go'in d)go(d.go)
- if(el.id==='sort'){tab=1-tab;keepScroll(render)}
  if(d.view){view=store.qView=d.view;keepScroll(render)}
  if(el.id==='title'){if(current){locate=current;view='surah'}go()}
  if(d.note)pointer==='mouse'?toList(el):el===openSup?closeNote():openNote(el)
