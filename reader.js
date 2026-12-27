@@ -120,42 +120,119 @@ $('section').onchange=async e=>{
  cfg[el.id]=value;apply()
 }
 const wide=matchMedia('(min-width:1000px)')
-wide.onchange=()=>{if(dlg.open&&!dlg.classList.contains('note')){dlg.close();showPanel(false,'읽기 설정')}}
+wide.onchange=()=>{if(dlg.open){dlg.close();showPanel()}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dlg.open&&!dlg.matches(':modal'))dlg.close()})
-function showPanel(isNote,title){
- if(dlg.open&&isNote!==dlg.classList.contains('note'))dlg.close()
- $('section').hidden=isNote;$('.sheet').hidden=!isNote
- dlg.classList.toggle('note',isNote)
- $('#panelTitle').textContent=title
- if(!dlg.open){if(!isNote&&wide.matches)dlg.show();else dlg.showModal()}
+function showPanel(){
+ closeNote()
+ if(wide.matches)dlg.show();else dlg.showModal()
  dlg.scrollTop=0
 }
-$('#settings').onclick=()=>keepPosition(()=>{if(dlg.open)dlg.close();else{tell('');apply();showPanel(false,'읽기 설정');for(const f of ['nm','ns','pr'])loadFace(f)}})
+$('#settings').onclick=()=>keepPosition(()=>{if(dlg.open)dlg.close();else{tell('');apply();showPanel();for(const f of ['nm','ns','pr'])loadFace(f)}})
 $('#close').onclick=()=>keepPosition(()=>dlg.close())
 dlg.addEventListener('click',e=>{
  if(e.target!==dlg)return
  const r=dlg.getBoundingClientRect()
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()
 })
-let noteId=0
-function modal(id){
- noteId=id
- const marker=$('[data-note="'+id+'"]')
- const v=verses.filter(el=>el.compareDocumentPosition(marker)&4).at(-1)
- const num=Number(v?.textContent||1)
- const text=index.find(r=>r.n===current&&r.v===num)?.t||''
- $('#excerpt').innerHTML=location.hash==='#intro'?'<small>서론 · 서문</small>'+esc(marker.parentElement.textContent):'<small>'+current+'장 '+esc(books[current-1].name)+' · '+num+'절</small>'+esc(text)
- $('#excerpt').scrollTop=0
- $('#note').innerHTML=format(notes[id-1].trim())
- $('#prev').disabled=id===1;$('#next').disabled=id===notes.length
- $('#copy').textContent='주석 복사'
- showPanel(true,'주석 '+id+' / '+notes.length)
+// 주석은 나무위키처럼 연다. 마우스는 올리면 말풍선, 누르면 아래 목록으로 간다.
+// 손가락은 누르면 넓은 화면에서 말풍선, 좁은 화면에서 아래쪽 시트가 뜬다.
+const card=$('#noteCard'),compact=matchMedia('(max-width:550px)')
+let openSup=null,pointer='mouse',hoverTimer,closedAt=0,away=false,left=null
+function closeNote(){
+ clearTimeout(hoverTimer)
+ if(!openSup)return
+ const back=card.contains(document.activeElement)&&openSup
+ openSup.classList.remove('open');openSup=null
+ card.hidden=true;card.style.cssText=''
+ if(back)back.focus({preventScroll:true})
 }
-$('#prev').onclick=()=>modal(noteId-1)
-$('#next').onclick=()=>modal(noteId+1)
-$('#copy').onclick=async()=>{
- try{await navigator.clipboard.writeText($('#note').innerText);$('#copy').textContent='복사됨'}
- catch{const range=document.createRange();range.selectNodeContents($('#note'));getSelection().removeAllRanges();getSelection().addRange(range);$('#copy').textContent='직접 복사'}
+function openNote(sup,hover=false){
+ clearTimeout(hoverTimer)
+ if(sup===openSup)return
+ closeNote()
+ const {k,t}=notes[sup.dataset.note-1],sheet=!hover&&compact.matches
+ openSup=sup;sup.classList.add('open')
+ card.className=sheet?'sheet':'bubble'
+ card.classList.toggle('hover',hover)
+ card.setAttribute('aria-label','주석 '+k)
+ card.querySelector('strong').textContent='주석 '+k
+ card.querySelector('.note').innerHTML=format(t.trim())
+ card.hidden=false
+ card.querySelector('.note').scrollTop=0
+ if(!sheet){
+  const r=sup.getBoundingClientRect(),room=document.documentElement.clientWidth,w=card.offsetWidth,mid=r.left+r.width/2
+  const above=r.top-header.offsetHeight-20,below=innerHeight-r.bottom-20
+  const up=above>=Math.min(card.offsetHeight,240)||above>=below
+  card.style.maxHeight=Math.max(120,Math.min(up?above:below,innerHeight*.55))+'px'
+  const x=Math.max(12,Math.min(mid-w/2,room-w-12))
+  card.style.left=x+scrollX+'px'
+  card.style.top=scrollY+(up?r.top-card.offsetHeight-10:r.bottom+10)+'px'
+  card.style.setProperty('--tip',Math.max(20,Math.min(mid-x,w-20))+'px')
+  card.classList.toggle('down',!up)
+ }else{
+  // 누른 주석이 시트에 가리면 보이는 데까지 본문을 올린다.
+  const hidden=sup.getBoundingClientRect().bottom+24-(innerHeight-card.offsetHeight)
+  if(hidden>0)scrollBy({top:hidden,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})
+ }
+ if(!hover)card.focus({preventScroll:true})
+}
+function flash(el){
+ for(const x of document.querySelectorAll('.flash'))x.classList.remove('flash')
+ el.classList.add('flash');el.scrollIntoView({block:'center'});el.focus({preventScroll:true})
+}
+function toList(sup){
+ const {k}=notes[sup.dataset.note-1]
+ closeNote()
+ if(!away)left={id:Number(sup.dataset.note),y:scrollY}
+ away=true
+ flash([...main.querySelectorAll('.notes li')].find(li=>li.dataset.k===k))
+}
+function toText(id){
+ flash(main.querySelector('sup[data-note="'+id+'"]'))
+ // 떠난 주석으로 돌아가면 화면도 떠날 때의 자리로 되돌린다.
+ if(away&&left.id===id)scrollTo(0,left.y)
+ away=false
+}
+// 같은 주석을 여러 번 부르면 목록에는 한 번만 적고 돌아갈 곳을 모두 단다.
+function noteList(){
+ const items=new Map()
+ notes.forEach(({k,t},i)=>items.has(k)?items.get(k).ids.push(i+1):items.set(k,{t,ids:[i+1]}))
+ if(!items.size)return ''
+ return '<section class="notes" aria-label="주석"><h3>주석</h3><ol>'+[...items].map(([k,{t,ids}])=>'<li tabindex="-1" data-k="'+esc(k)+'"><span>'+ids.map((id,i)=>{
+  const label=k+(ids.length>1?'.'+(i+1):'')
+  return '<button data-back="'+id+'" aria-label="주석 '+esc(label)+' 본문으로 돌아가기">'+esc(label)+'</button>'
+ }).join('')+'</span><div class="note">'+format(t.trim())+'</div></li>').join('')+'</ol></section>'
+}
+main.addEventListener('pointerover',e=>{
+ const sup=e.target.closest('sup')
+ if(e.pointerType!=='mouse'||!sup)return
+ clearTimeout(hoverTimer)
+ if(sup!==openSup)hoverTimer=setTimeout(()=>openNote(sup,true),120)
+})
+main.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&e.target.closest('sup'))leave()})
+card.addEventListener('pointerenter',()=>clearTimeout(hoverTimer))
+card.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')leave()})
+function leave(){clearTimeout(hoverTimer);if(!openSup||card.classList.contains('hover'))hoverTimer=setTimeout(closeNote,250)}
+// iOS는 빈 곳을 눌러도 click을 보내지 않으므로 손을 뗀 자리로 바깥 누르기를 알아낸다.
+let downAt=null
+document.addEventListener('pointerdown',e=>{pointer=e.pointerType;downAt=[e.clientX,e.clientY]},true)
+document.addEventListener('pointercancel',()=>{downAt=null},true)
+document.addEventListener('pointerup',e=>{
+ if(!openSup||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>10||e.target.closest('sup,#noteCard'))return
+ closedAt=e.timeStamp;closeNote()
+},true)
+document.addEventListener('keydown',e=>{pointer='key';if(e.key==='Escape')closeNote()},true)
+addEventListener('resize',()=>{if(openSup&&!card.classList.contains('sheet'))closeNote()})
+$('#toNotes').onclick=()=>toList(openSup)
+// 시트는 아래로 끌어서 닫을 수 있다.
+let dragY=null
+const grab=card.querySelector('.grab')
+grab.onpointerdown=e=>{if(card.classList.contains('sheet')&&!e.target.closest('button')){dragY=e.clientY;grab.setPointerCapture(e.pointerId)}}
+grab.onpointermove=e=>{if(dragY!==null)card.style.transform='translateY('+Math.max(0,e.clientY-dragY)+'px)'}
+grab.onpointerup=grab.onpointercancel=e=>{
+ if(dragY===null)return
+ const far=e.clientY-dragY>60;dragY=null
+ card.style.transform='';if(far&&e.type==='pointerup')closeNote()
 }
 let lock,until=0,timer,hiddenAt=0
 async function wake(){
@@ -217,8 +294,10 @@ function format(t){return esc(t).replace(/\*\*\*([^*]+)\*\*\*/g,'<strong><em>$1<
 function inline(t,b){
  return t.split(/(\[\^[^\]]+\]|\^\[[^\]]+\])/).map((s,i)=>{
  if(!(i%2))return format(s)
- let k=s.slice(2,-1),id=notes.push(s.startsWith('^')?k:b.notes[k]||k)
- return '<sup role="button" aria-label="주석 '+id+'" tabindex="0" data-note="'+id+'">'+(s.startsWith('^')?'※':esc(k))+'</sup>'
+ // 문장 안에 바로 적은 주석(^[…])은 번호가 없어 ※에 차례를 붙여 구별한다.
+ const k=s.slice(2,-1),own=s.startsWith('^')
+ const id=notes.push({k:own?'※'+(notes.filter(x=>x.k.startsWith('※')).length+1):k,t:own?k:b.notes[k]||k})
+ return '<sup role="button" aria-label="주석 '+(own?notes[id-1].k:esc(k))+'" tabindex="0" data-note="'+id+'">'+(own?'※':esc(k))+'</sup>'
  }).join('')
 }
 let index=[]
@@ -265,6 +344,9 @@ function setTitle(text){$('#title span').textContent=text;$('#where').textConten
 let verses=[],current=0,frame
 function remember(){
  // 주소가 이미 다른 화면으로 바뀌었으면 맨 위로 올라간 위치를 읽던 곳으로 적지 않는다.
+ // 주석 목록으로 건너간 동안에도 읽던 자리를 지킨다.
+ if(away&&main.querySelector('.notes')?.getBoundingClientRect().top<innerHeight)return
+ away=false
  if(!current||!verses.length||parseInt(location.hash.slice(1))!==current)return
  let pos=0
  for(let i=1;i<verses.length&&verses[i].getBoundingClientRect().top<=125;i++)pos=i
@@ -377,7 +459,7 @@ function introPage(){
   html+='<'+tag+'>'+md(heading?heading[2]:t)+'</'+tag+'>'
  }
  close()
- main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'
+ main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'+noteList()
 }
 function surahView(){
  return '<div id="tools"><h2>수라 <small>114장</small></h2><button id="sort">'+(tab?'이름순':'장 순서')+' ⇅</button></div><div class="grid">'+books.map((x,i)=>({x,i})).sort((a,b)=>tab?a.x.name.localeCompare(b.x.name,'ko'):a.i-b.i).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'
@@ -394,6 +476,7 @@ function juzView(){
 }
 function keepScroll(fn){const y=scrollY;fn();scrollTo(0,y)}
 function render(preserve=false){
+ closeNote();away=false
  current=0;verses=[];$('#progress').style.width='0'
 
  nav.innerHTML='';notes=[];if(preserve!==true)scrollTo(0,0)
@@ -425,7 +508,7 @@ function render(preserve=false){
  $('#readingTools').hidden=false;syncTools()
  let html='<article class="'+(dual?'parallel':'single')+'"><h2><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'
  html+=lines(b,n,dual)
- main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'
+ main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'+noteList()
  current=n;picked=0;verses=[...main.querySelectorAll('.verse')]
  verses.forEach(el=>el.setAttribute('aria-pressed',el.classList.contains('saved')))
  const target=$('#v'+v)
@@ -439,8 +522,9 @@ document.onclick=e=>{
  if(el.id==='sort'){tab=1-tab;keepScroll(render)}
  if(d.view){view=store.qView=d.view;keepScroll(render)}
  if(el.id==='title'){if(current){locate=current;view='surah'}go()}
- if(d.note)modal(Number(d.note))
- if(d.mark){marks=marks.filter(x=>x!==d.mark);if(el.classList.toggle('saved'))marks.push(d.mark);el.setAttribute('aria-pressed',el.classList.contains('saved'));store.qBookmarks=JSON.stringify(marks)}
+ if(d.note)pointer==='mouse'?toList(el):el===openSup?closeNote():openNote(el)
+ if(d.back)toText(Number(d.back))
+ if(d.mark&&e.timeStamp-closedAt>400){marks=marks.filter(x=>x!==d.mark);if(el.classList.toggle('saved'))marks.push(d.mark);el.setAttribute('aria-pressed',el.classList.contains('saved'));store.qBookmarks=JSON.stringify(marks)}
 }
 find.oninput=render
 find.onkeydown=e=>{if(e.key==='Escape'){find.value='';header.classList.remove('searching');find.blur();render();return}if(e.key==='Enter')$('.result')?.click()}
