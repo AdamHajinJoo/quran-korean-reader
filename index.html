@@ -25,6 +25,9 @@ nav .on{background:var(--line);color:var(--fg)}.on:after{display:none}
 .resume{width:100%;background:#174839;color:#fff9e9;display:flex;align-items:center;text-align:left;padding:22px;gap:18px;border-radius:20px;margin-bottom:24px}
 .resume:hover{background:#205846}.resume img{width:64px;height:64px}.resume span{flex:1}.resume small{display:block;color:#f3dba6;font-weight:600;margin-bottom:6px;font-size:14px}
 .resume b{font-size:22px;letter-spacing:-.03em}.resume i{font:30px system-ui;color:#f3dba6}
+:root.light .resume{background:color-mix(in srgb,var(--green) 13%,var(--paper,var(--tile)));color:var(--fg)}
+:root.light .resume:hover{background:color-mix(in srgb,var(--green) 19%,var(--paper,var(--tile)))}
+:root.light .resume :is(small,i){color:var(--green)}
 .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
 .grid button{display:flex;align-items:center;text-align:left;padding:15px 4px;gap:12px;border:0;border-radius:0;background:transparent;border-bottom:1px solid var(--line)}
 .grid small{margin:0;color:var(--green);font-weight:600;min-width:32px;text-align:center;font-size:14px}
