@@ -3,6 +3,7 @@ Copyright (c) Bookk Co, Ltd. All rights reserved. https://bookk.co.kr/
 부크크 서체의 모든 권리는 (주)부크크에 있습니다. 원본 그대로 사용하며 임의 수정 및 유료 판매는 금지됩니다.
 
 SIL Open Font License v1.1
+아래 세 글꼴은 앱에 쓰는 글자만 남긴 woff2로 줄이고 이름을 바꾸어 싣습니다(sans-p, serif-s, serif-n).
 Pretendard — Copyright © 2022 Kil Hyung-jin
 Noto Serif CJK KR — Copyright © 2017 Adobe Systems Incorporated (http://www.adobe.com/).
 Nanum Myeongjo — Copyright © 2010 NHN Corporation. All rights reserved. Font designed by FONTRIX.
