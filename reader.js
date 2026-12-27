@@ -194,14 +194,14 @@ function toText(id){
  away=false
 }
 // 같은 주석을 여러 번 부르면 목록에는 한 번만 적고 돌아갈 곳을 모두 단다.
-function noteList(){
+function noteList(credit=''){
  const items=new Map()
  notes.forEach(({k,t},i)=>items.has(k)?items.get(k).ids.push(i+1):items.set(k,{t,ids:[i+1]}))
  if(!items.size)return ''
  return '<section class="notes" aria-label="주석"><h3>주석</h3><ol>'+[...items].map(([k,{t,ids}])=>'<li tabindex="-1" data-k="'+esc(k)+'"><span>'+ids.map((id,i)=>{
   const label=k+(ids.length>1?'.'+(i+1):'')
   return '<button data-back="'+id+'" aria-label="주석 '+esc(label)+' 본문으로 돌아가기">'+esc(label)+'</button>'
- }).join('')+'</span><div class="note">'+format(t.trim())+'</div></li>').join('')+'</ol></section>'
+ }).join('')+'</span><div class="note">'+format(t.trim())+'</div></li>').join('')+'</ol>'+(credit?'<p class="source">'+format(credit)+'</p>':'')+'</section>'
 }
 main.addEventListener('pointerover',e=>{
  const sup=e.target.closest('sup')
@@ -508,7 +508,7 @@ function render(preserve=false){
  $('#readingTools').hidden=false;syncTools()
  let html='<article class="'+(dual?'parallel':'single')+'"><h2><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'
  html+=lines(b,n,dual)
- main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'+noteList()
+ main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'+noteList(b.credit)
  current=n;picked=0;verses=[...main.querySelectorAll('.verse')]
  verses.forEach(el=>el.setAttribute('aria-pressed',el.classList.contains('saved')))
  const target=$('#v'+v)
