@@ -76,7 +76,36 @@ $('section').onclick=e=>{
  apply()
 }
 // 새 글꼴을 다 받은 뒤에 바꾼다. 받는 동안 글자가 사라지거나 두 번 흔들리지 않는다.
-const loadFace=name=>document.fonts.load('19px '+name,'가').catch(()=>{})
+const faceReady=name=>!['bm','bg','nm','ns','pr'].includes(name)||[...document.fonts].some(f=>f.family.replace(/["']/g,'')===name&&f.status==='loaded')
+const loadFace=name=>document.fonts.load('19px '+name,'가').catch(()=>{}).then(()=>faceReady(name))
+const waiting=new Set()
+let noticeTimer
+function notice(text,failed=false){
+ const el=$('#fontNotice')
+ el.lastElementChild.textContent=text
+ el.classList.toggle('failed',failed)
+ el.hidden=!text
+ // 설정창보다 위에 보이도록 최상위 층에 띄운다.
+ if(el.showPopover){if(el.matches(':popover-open'))el.hidePopover();if(text)el.showPopover()}
+}
+function showWaiting(){
+ clearTimeout(noticeTimer)
+ const names=[...waiting].map(f=>[...$('#face').options].find(o=>o.value===f).text)
+ // 금방 끝나는 글꼴은 안내가 깜빡이지 않게 조금 기다렸다가 알린다.
+ if(names.length)noticeTimer=setTimeout(()=>notice(names.join(', ')+' 글꼴을 불러오는 중이에요…'),$('#fontNotice').hidden?300:0)
+ else notice('')
+}
+async function useFace(name){
+ if(faceReady(name))return true
+ waiting.add(name);showWaiting()
+ const ok=await loadFace(name)
+ waiting.delete(name);showWaiting()
+ if(!ok){
+  notice('글꼴을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.',true)
+  noticeTimer=setTimeout(showWaiting,5000)
+ }
+ return ok
+}
 let faceTurn=0
 $('section').onchange=async e=>{
  const el=e.target
@@ -84,12 +113,9 @@ $('section').onchange=async e=>{
  const value=el.type==='checkbox'?el.checked:el.value
  if(el.id==='face'||el.id==='nameFace'){
   const turn=++faceTurn
-  if(value!=='italic'&&!document.fonts.check('19px '+value,'가')){
-   tell('글꼴을 불러오는 중…')
-   await loadFace(value)
-   if(turn!==faceTurn)return
-   tell('')
-  }
+  const ok=value==='italic'||await useFace(value)
+  if(turn!==faceTurn)return
+  if(!ok)return apply()
  }
  cfg[el.id]=value;apply()
 }
@@ -420,3 +446,4 @@ find.oninput=render
 find.onkeydown=e=>{if(e.key==='Escape'){find.value='';header.classList.remove('searching');find.blur();render();return}if(e.key==='Enter')$('.result')?.click()}
 window.onhashchange=()=>{find.value='';render()}
 render()
+for(const f of new Set([cfg.face,cfg.nameFace]))if(f!=='italic')useFace(f)
