@@ -361,8 +361,8 @@ function trackScroll(){
  remember()
  const y=Math.max(0,scrollY),delta=y-lastY
  lastY=y
- if(!current)return
  const tools=$('#readingTools')
+ if(tools.hidden)return
  if(y<40||y+innerHeight>=document.documentElement.scrollHeight-3){
   distance=0;tools.classList.remove('tucked');return
  }
@@ -429,6 +429,23 @@ $('#parallel').onclick=()=>{
  dual=!dual;store.qParallel=dual
  keepPosition(()=>render(true))
 }
+// 0은 서론이다. 앞뒤 장 단추는 본문 어디서나 닿도록 아래 도구 막대 양 끝에 둔다.
+function syncChapters(n){
+ const tools=$('#readingTools')
+ tools.hidden=false;tools.classList.toggle('intro',!n)
+ for(const [id,to,word] of [['prevChapter',n-1,'이전 장'],['nextChapter',n+1,'다음 장']]){
+  const el=$('#'+id),ok=to>=0&&to<=114
+  el.disabled=!ok
+  el.dataset.go=ok?to||'intro':''
+  el.title=ok?(to?word+' · '+to+'장 '+books[to-1].name:'서론'):''
+  el.setAttribute('aria-label',el.title||word+' 없음')
+ }
+}
+document.addEventListener('keydown',e=>{
+ const id={ArrowLeft:'prevChapter',ArrowRight:'nextChapter'}[e.key]
+ if(!id||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||dlg.open||$('#readingTools').hidden||e.target.closest('input,select,textarea,.scrollTable'))return
+ e.preventDefault();$('#'+id).click()
+})
 function introPage(){
  setTitle('서론')
  if(typeof intro==='undefined'){main.innerHTML='<p>Update.command를 실행하면 서론이 추가돼요.</p>';return}
@@ -460,6 +477,7 @@ function introPage(){
  }
  close()
  main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'+noteList()
+ syncChapters(0)
 }
 function surahView(){
  return '<div id="tools"><h2>수라 <small>114장</small></h2><button id="sort">'+(tab?'이름순':'장 순서')+' ⇅</button></div><div class="grid">'+books.map((x,i)=>({x,i})).sort((a,b)=>tab?a.x.name.localeCompare(b.x.name,'ko'):a.i-b.i).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'
@@ -505,7 +523,7 @@ function render(preserve=false){
  }
  return}
 
- $('#readingTools').hidden=false;syncTools()
+ syncChapters(n);syncTools()
  let html='<article class="'+(dual?'parallel':'single')+'"><h2><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'
  html+=lines(b,n,dual)
  main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'+noteList(b.credit)
