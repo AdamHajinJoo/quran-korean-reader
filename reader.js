@@ -501,7 +501,7 @@ function lines(b,n,dual){
    opened=true
   }
   if(a){
-   // 운문에서 줄 첫머리에 오는 절 번호는 왼쪽 여백에 내어 달아 글줄을 가지런히 한다.
+   // 운문에서 줄 첫머리에 오는 절 번호는 맨 왼쪽에 내어 달아 글줄을 가지런히 한다.
    const keep=marks.includes('quran:'+n+':'+a),hang=fresh&&d>=2
    html+='<button id="v'+n+'-'+a+'" data-mark="quran:'+n+':'+a+'" class="verse'+(keep?' saved':'')+(hang?' hang':'')+'" aria-pressed="'+keep+'" title="북마크 전환">'+a+'</button>'+(hang?'':'<span class="gap"> </span>')
   }
