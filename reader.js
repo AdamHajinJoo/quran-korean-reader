@@ -669,7 +669,7 @@ function render(){
  $('#title').setAttribute('aria-expanded','false')
  const asked=q.match(/^(?:주즈|juz)\s*(\d{1,2})$/i)||q.match(/^(\d{1,2})\s*주즈$/)
  if(asked&&juz[asked[1]-1]){const [a,c]=juz[asked[1]-1];return results(index.filter(r=>r.n===a&&r.v===c),'')}
- if(q)return results(index.filter(r=>q===r.n+':'+r.v||r.t.includes(q)||(!/^\d+$/.test(q)&&books[r.n-1].title.includes(q)&&r.v===1)||q===String(r.n)&&r.v===1),'검색 결과가 없어요.',q)
+ if(q)return results(index.filter(r=>q===r.n+':'+r.v||r.t.includes(q)||(!/^\d+$/.test(q)&&books[r.n-1].title.includes(q)&&r.v===1)||q===String(r.n)&&r.v===1),'검색 결과가 없어요. 낱말을 줄이거나 2:255처럼 장과 절로 찾아보세요.',q)
  if(hash==='intro')return introPage()
  if(hash==='marks')return results(index.filter(r=>marks.includes('quran:'+r.n+':'+r.v)),'본문의 절 번호를 누르면 여기에 저장돼요.')
  if(!b){
