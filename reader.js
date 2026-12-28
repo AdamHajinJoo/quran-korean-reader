@@ -366,7 +366,7 @@ function juzParts(j){
  }
  return parts
 }
-const views={surah:'수라',verse:'장·절',juz:'주즈'}
+const views={surah:'수라(장)',verse:'장절',juz:'주즈'}
 let view=Object.hasOwn(views,store.qView)?store.qView:'surah',picked=0
 function setTitle(text){$('#title span').textContent=text;$('#where').textContent=''}
 // 읽던 자리 {장:[절,때]}
@@ -583,7 +583,7 @@ function recentView(last){
 }
 // 제목을 누르면 읽던 화면 위에 작은 창으로 수라와 절을 고른다.
 const picker=$('#picker')
-let pickTab='surah'
+let pickTab='surah',pickSurah=0
 function closePicker(refocus=false){
  if(picker.hidden)return
  picker.hidden=true;$('#title').setAttribute('aria-expanded','false')
@@ -591,18 +591,26 @@ function closePicker(refocus=false){
 }
 function openPicker(){
  closeNote()
- if(!current)pickTab='surah'
- const here=current||(location.hash==='#intro'?'intro':0),verse=Number((store.qLast||'').split(':')[1])
- const tabs=current?'<div class="segments" role="group" aria-label="고를 것">'+[['surah','수라'],['verse',books[current-1].name+' 절']].map(([k,label])=>'<button data-pick="'+k+'" aria-pressed="'+(k===pickTab)+'">'+esc(label)+'</button>').join('')+'</div>':'<strong>수라</strong>'
- const order=pickTab==='surah'?'<select id="pickSort" aria-label="정렬 순서">'+Object.entries(sorts).map(([k,[label]])=>'<option value="'+k+'"'+(k===sort?' selected':'')+'>'+label+'</option>').join('')+'</select>':''
+ const [last,verse]=(store.qLast||'1:1').split(':').map(Number)
+ if(picker.hidden)pickSurah=current||last
+ const here=current||(location.hash==='#intro'?'intro':0),n=pickSurah,nowJuz=current?juzOf(last,verse):0
+ const tabs='<div class="segments" role="group" aria-label="고를 것">'+Object.entries(views).map(([k,label])=>'<button data-pick="'+k+'" aria-pressed="'+(k===pickTab)+'">'+label+'</button>').join('')+'</div>'
+ const order=pickTab==='surah'?'<select id="pickSort" aria-label="정렬 순서">'+Object.entries(sorts).map(([k,[label]])=>'<option value="'+k+'"'+(k===sort?' selected':'')+'>'+label+'</option>').join('')+'</select>'
+  :pickTab==='verse'?'<select id="pickSurah" aria-label="수라 고르기">'+books.map((x,i)=>'<option value="'+(i+1)+'"'+(i+1===n?' selected':'')+'>'+(i+1)+'장 '+esc(x.name)+' · '+counts[i]+'절</option>').join('')+'</select>':''
  const body=pickTab==='surah'
   ?(sort==='number'?'<button data-go="intro" class="'+(here==='intro'?'here':'')+'"><small>·</small>서론</button>':'')+books.map((x,i)=>({x,i})).sort(sorts[sort][1]).map(({x,i})=>'<button data-go="'+(i+1)+'" class="'+(i+1===here?'here':'')+'"><small>'+(i+1)+'</small>'+esc(x.name)+'<span>'+(sort==='revealed'?x.order+'번째':counts[i]+'절')+'</span></button>').join('')
-  :'<div class="numbers">'+Array.from({length:counts[current-1]},(_,i)=>'<button data-go="'+current+':'+(i+1)+'" class="'+(marks.includes('quran:'+current+':'+(i+1))?'saved ':'')+(i+1===verse?'here':'')+'" aria-label="'+(i+1)+'절">'+(i+1)+'</button>').join('')+'</div>'
- picker.innerHTML='<div class="pickHead">'+tabs+order+'</div><div class="pickBody '+pickTab+'">'+body+'</div>'
+  :pickTab==='juz'?juz.map(([a,v],i)=>'<button data-go="'+a+':'+v+'" class="'+(i+1===nowJuz?'here':'')+'">주즈 '+(i+1)+'<span>'+a+'장 '+esc(books[a-1].name)+' '+v+'절부터</span></button>').join('')
+  :'<div class="numbers">'+Array.from({length:counts[n-1]},(_,i)=>'<button data-go="'+n+':'+(i+1)+'" class="'+(marks.includes('quran:'+n+':'+(i+1))?'saved ':'')+(n===current&&i+1===verse?'here':'')+'" aria-label="'+n+'장 '+(i+1)+'절">'+(i+1)+'</button>').join('')+'</div>'
+ picker.innerHTML='<div class="pickHead">'+tabs+order+'</div><div class="pickBody'+(pickTab==='verse'?'':' surah')+'">'+body+'</div>'
  picker.hidden=false;$('#title').setAttribute('aria-expanded','true')
  const box=$('#title').getBoundingClientRect(),room=document.documentElement.clientWidth
  picker.style.left=Math.max(12,Math.min(box.left+box.width/2-picker.offsetWidth/2,room-picker.offsetWidth-12))+'px'
- if(order)$('#pickSort').onchange=e=>{sort=store.qSort=e.target.value;openPicker()}
+ const choice=picker.querySelector('select')
+ if(choice)choice.onchange=()=>{
+  if(pickTab==='surah')sort=store.qSort=choice.value;else pickSurah=Number(choice.value)
+  openPicker()
+  if(pointer==='key')picker.querySelector('select').focus({preventScroll:true})
+ }
  const el=picker.querySelector('.here')||picker.querySelector('[data-go]'),list=$('.pickBody')
  list.scrollTop=el.offsetTop-list.clientHeight/2+el.offsetHeight/2
  el.focus({preventScroll:true})
