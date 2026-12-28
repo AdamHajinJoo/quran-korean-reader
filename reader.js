@@ -711,6 +711,26 @@ function showWelcome(){
  }
 }
 $('#help').onclick=()=>{dlg.close();showWelcome()}
+function setMark(ref,on){
+ marks=marks.filter(x=>x!==ref);if(on)marks.push(ref)
+ store.qBookmarks=JSON.stringify(marks)
+ const el=main.querySelector('.verse[data-mark="'+ref+'"]')
+ if(el){el.classList.toggle('saved',on);el.setAttribute('aria-pressed',on)}
+}
+// 북마크를 잘못 풀었을 때 되돌린다. 손이나 초점이 머무는 동안에는 사라지지 않는다.
+let undoTimer
+function offerUndo(ref){
+ const box=$('#undo'),button=document.createElement('button'),[,n,v]=ref.split(':')
+ button.textContent='되돌리기'
+ button.onclick=()=>{
+  setMark(ref,true);box.replaceChildren()
+  if(location.hash==='#marks')render()
+  main.querySelector('.verse[data-mark="'+ref+'"]')?.focus({preventScroll:true})
+ }
+ box.replaceChildren(n+'장 '+v+'절 북마크를 풀었어요.',button)
+ const wait=()=>{clearTimeout(undoTimer);undoTimer=setTimeout(()=>box.matches(':hover,:focus-within')?wait():box.replaceChildren(),8000)}
+ wait()
+}
 document.onclick=e=>{
  // 주석 목록을 펴고 접을 때는 누른 자리를 붙든다.
  const fold=e.target.closest('.notes summary')
@@ -724,7 +744,11 @@ document.onclick=e=>{
  if('scope'in d){scoped=!!d.scope;render()}
  if(d.note)pointer==='mouse'?toList(el):el===openSup?closeNote():openNote(el)
  if(d.back)toText(Number(d.back))
- if(d.mark&&e.timeStamp-closedAt>400){marks=marks.filter(x=>x!==d.mark);if(el.classList.toggle('saved'))marks.push(d.mark);el.setAttribute('aria-pressed',el.classList.contains('saved'));store.qBookmarks=JSON.stringify(marks)}
+ if(d.mark&&e.timeStamp-closedAt>400){
+  const on=!marks.includes(d.mark)
+  setMark(d.mark,on)
+  if(on)$('#undo').replaceChildren();else offerUndo(d.mark)
+ }
 }
 find.oninput=render
 find.onkeydown=e=>{if(e.key==='Escape'){find.value='';header.classList.remove('searching');find.blur();render();return}if(e.key==='Enter')$('.result')?.click()}
