@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s),main=$('main'),nav=$('nav'),find=$('#find'),dlg=$('dialog'),store=localStorage
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let marks=JSON.parse(store.qBookmarks||'[]'),notes=[]
-const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,showNums:true,showBasmala:false,auto:false,debug:false}
+const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,showNums:true,showBasmala:false,flow:'page',auto:false,debug:false}
 // Migrate only previously shipped defaults. Preserve custom reader choices.
 if(!store.qrEdition2){
  if(store.qrlh==='1.9')store.qrlh='1.6'
@@ -15,7 +15,7 @@ const modes={auto:'시스템',light:'라이트',dark:'다크'}
 const faces=[...$('#face').options].map(o=>o.value)
 for(const opt of $('#face').options)$('#nameFace').append(opt.cloneNode(true))
 function valid(k,v){
- const choices={theme:Object.keys(modes),paper:papers.map((_,i)=>i),color:colors.map((_,i)=>i),face:faces,nameFace:['italic',...faces]}
+ const choices={theme:Object.keys(modes),paper:papers.map((_,i)=>i),color:colors.map((_,i)=>i),face:faces,nameFace:['italic',...faces],flow:['page','scroll']}
  if(choices[k])return choices[k].includes(v)
  if(k==='size')return Number.isInteger(v)&&v>=14&&v<=36
  if(k==='lh')return typeof v==='number'&&v>=1.3&&v<=2.6
@@ -48,6 +48,9 @@ function apply(){
  $('#nameFace').value=cfg.nameFace
  style.setProperty('--nameFace',cfg.nameFace==='italic'?cfg.face:cfg.nameFace)
  $('#face').value=cfg.face
+ $('#flow').value=cfg.flow
+ const flowing=cfg.flow==='scroll',turned=root.classList.contains('flowing')!==flowing
+ root.classList.toggle('flowing',flowing)
  $('#toggleNotes').setAttribute('aria-pressed',cfg.showNotes)
  for(const k of ['Notes','Ruby','Head','Nums','Basmala'])root.classList.toggle('hide'+k,!cfg['show'+k])
  for(const [k,v] of Object.entries({face:cfg.face,size:cfg.size+'px',lh:cfg.lh,paper:papers[cfg.paper][mode],green:colors[cfg.color][mode],accent:colors[cfg.color||4][mode]}))style.setProperty('--'+k,v)
@@ -63,6 +66,7 @@ function apply(){
  }
  for(const k of ['size','lh'])$('[data-key="'+k+'"][data-step="0"]').textContent=k==='size'?cfg.size+'px':cfg.lh.toFixed(1)
  $('#diag').textContent=cfg.debug?'로컬 읽기 · '+index.length+'절 · '+notes.length+'개 주석(펼친 장) · '+marks.length+'개 북마크 · '+(navigator.wakeLock?'화면 유지 지원':'화면 유지 미지원'):''
+ if(turned&&main.querySelector('.surah'))rebuild()
 }
 system.onchange=apply
 $('section').onclick=e=>{
@@ -618,16 +622,16 @@ function keepScroll(fn){const y=scrollY;fn();scrollTo(0,y)}
 function surahPart(n){
  const b=books[n-1]
  noteBase=notes.length
- const base=noteBase,body=lines(b,n,dual)
- return '<div class="surah" data-n="'+n+'"><article class="'+(dual?'parallel':'single')+'"><h2 id="s'+n+'"><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'+body+'</article>'+noteList(b.credit,base)+'</div>'
+ const flow=cfg.flow==='scroll',base=noteBase,body=lines(b,n,dual)
+ return '<div class="surah" data-n="'+n+'"><article class="'+(dual?'parallel':'single')+'"><h2 id="s'+n+'"><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'+body+'</article>'+(flow?'':'<footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>')+noteList(b.credit,base,!flow)+'</div>'
 }
-// 다음 장은 끝에 닿기 전에 미리 붙인다. 앞 장은 스크롤이 멈춘 사이에 붙이고 보던 자리를 붙든다.
+// 스크롤 보기에서만 앞뒤 장을 잇는다. 다음 장은 끝에 닿기 전에 미리 붙인다. 앞 장은 스크롤이 멈춘 사이에 붙이고 보던 자리를 붙든다.
 function extendDown(){
- if(!current)return
+ if(!current||cfg.flow!=='scroll')return
  for(let last=sections().at(-1);last&&Number(last.dataset.n)<114&&last.getBoundingClientRect().bottom<innerHeight*3;last=sections().at(-1))last.insertAdjacentHTML('afterend',surahPart(Number(last.dataset.n)+1))
 }
 function extendUp(){
- if(!current||away||openSup||pressed)return
+ if(!current||cfg.flow!=='scroll'||away||openSup||pressed)return
  for(let first=sections()[0];first&&Number(first.dataset.n)>1&&topOf(first)>-innerHeight*2;first=sections()[0])keepPosition(()=>first.insertAdjacentHTML('beforebegin',surahPart(Number(first.dataset.n)-1)))
  // 오래 이어 읽어도 무거워지지 않게 멀어진 장은 떼어 낸다.
  for(let all=sections();all.length>10&&all[0].getBoundingClientRect().bottom<-innerHeight*4;all=sections())keepPosition(()=>all[0].remove())
@@ -638,7 +642,7 @@ addEventListener('touchstart',()=>{pressed=true},{passive:true})
 for(const type of ['touchend','touchcancel'])addEventListener(type,e=>{pressed=e.touches.length>0;if(!pressed){clearTimeout(idle);idle=setTimeout(extendUp,140)}},{passive:true})
 function rebuild(){
  closeNote();away=false
- const list=sections().map(x=>Number(x.dataset.n)),n=current
+ const n=current,list=cfg.flow==='scroll'?sections().map(x=>Number(x.dataset.n)):[n]
  keepPosition(()=>{notes=[];main.innerHTML=list.map(surahPart).join('');enter(n);syncTools()})
  extendDown();extendUp();remember()
 }
@@ -682,7 +686,7 @@ function render(){
  enter(n);syncTools();extendDown()
  const target=document.getElementById('v'+n+'-'+v)
  if(target)target.classList.add('hit')
- const settle=()=>{(target||$('.surah[data-n="'+n+'"]')).scrollIntoView();takeAnchor();lastY=scrollY;distance=0}
+ const settle=()=>{if(target||cfg.flow==='scroll')(target||$('.surah[data-n="'+n+'"]')).scrollIntoView();else scrollTo(0,0);takeAnchor();lastY=scrollY;distance=0}
  settle();extendUp();settle()
  remember()
 }
@@ -694,7 +698,7 @@ const tour=[
  ['#toggleNotes','주석 보기','본문의 작은 숫자를 누르면 설명이 열려요.'],
  ['#parallel','아랍어 원문과 대조하기','아래쪽 원문 대조를 누르면 절마다 원문이 보여요.'],
  ['#marks','북마크','절 번호를 누르면 저장되고, 책갈피 단추에 모여요.'],
- ['#settings','내게 맞추기','설정에서 글꼴, 글자 크기, 배경, 바스말라를 바꿔요.']
+ ['#settings','내게 맞추기','설정에서 글꼴, 글자 크기, 배경, 보기 방식을 바꿔요.']
 ]
 function showWelcome(){
  welcome.innerHTML='<div class="tour" tabindex="-1"><img src="icon.png" alt=""><h2 id="welcomeTitle">꾸란 의미의 한국어 새번역</h2><p>이렇게 읽을 수 있어요.</p><ul>'+tour.map(([from,name,text])=>'<li>'+$(from+' svg').outerHTML+'<div><b>'+name+'</b><span>'+text+'</span></div></li>').join('')+'</ul></div><div class="begin"><label><input type="checkbox" id="hush"'+(store.qWelcome==='off'?' checked':'')+'>다시 보지 않기</label><button id="begin">읽기 시작</button></div>'
