@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s),main=$('main'),nav=$('nav'),find=$('#find'),dlg=$('dialog'),store=localStorage
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let marks=JSON.parse(store.qBookmarks||'[]'),notes=[]
-const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,showNums:true,auto:false,debug:false}
+const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,showNums:true,showBasmala:false,auto:false,debug:false}
 // Migrate only previously shipped defaults. Preserve custom reader choices.
 if(!store.qrEdition2){
  if(store.qrlh==='1.9')store.qrlh='1.6'
@@ -32,7 +32,7 @@ $('#modes').innerHTML=Object.entries(modes).map(([k,label])=>'<button data-theme
 for(const [k,label] of [['size','글자 크기'],['lh','줄 간격']]){
  $('#steps').insertAdjacentHTML('beforeend','<div class="row">'+label+'<div class="step">'+['줄이기','초기화','늘리기'].map((name,i)=>'<button aria-label="'+label+' '+name+'" data-key="'+k+'" data-step="'+(i-1)+'">'+['−','','＋'][i]+'</button>').join('')+'</div></div>')
 }
-for(const [k,label] of [['showNums','절 번호'],['showRuby','이름 위 병기'],['showHead','소제목']]){
+for(const [k,label] of [['showBasmala','장 첫머리 바스말라'],['showNums','절 번호'],['showRuby','이름 위 병기'],['showHead','소제목']]){
  $('#reading').insertAdjacentHTML('beforeend','<label class="row">'+label+'<input type="checkbox" role="switch" id="'+k+'"></label>')
 }
 function apply(){
@@ -49,7 +49,7 @@ function apply(){
  style.setProperty('--nameFace',cfg.nameFace==='italic'?cfg.face:cfg.nameFace)
  $('#face').value=cfg.face
  $('#toggleNotes').setAttribute('aria-pressed',cfg.showNotes)
- for(const k of ['Notes','Ruby','Head','Nums'])root.classList.toggle('hide'+k,!cfg['show'+k])
+ for(const k of ['Notes','Ruby','Head','Nums','Basmala'])root.classList.toggle('hide'+k,!cfg['show'+k])
  for(const [k,v] of Object.entries({face:cfg.face,size:cfg.size+'px',lh:cfg.lh,paper:papers[cfg.paper][mode],green:colors[cfg.color][mode],accent:colors[cfg.color||4][mode]}))style.setProperty('--'+k,v)
  document.querySelectorAll('[data-theme]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.theme===cfg.theme))
  for(const [k,list] of [['paper',papers],['color',colors]]){
@@ -257,13 +257,25 @@ document.addEventListener('visibilitychange',()=>{
 })
 function refresh(){
  if(current&&store.qLast)history.replaceState(null,'','#'+store.qLast)
+ sessionStorage.qRefresh='1'
  location.reload()
 }
 $('#reload').onclick=refresh
 $('#defaults').onclick=()=>{Object.assign(cfg,defaults);until=0;clearTimeout(timer);wake();$('#awake').value='0';apply();tell('글꼴과 읽기 설정을 복원했어요.')}
+// 다른 앱과 저장소를 함께 쓰는 주소에 올리므로 이 앱이 쓴 값만 지운다.
+const kept=['qLast','qBookmarks','qPlaces','qRead','qView','qSort','qParallel','qWelcome','qrEdition2',...Object.keys(defaults).map(k=>'qr'+k)]
+$('#reset').onclick=e=>{
+ // 설정 창이 이 누름을 받아 지운 설정을 다시 적지 않게 한다.
+ e.stopPropagation()
+ if(!confirm('북마크, 읽던 자리, 설정을 모두 지우고 앱을 처음 연 상태로 돌릴까요? 되돌릴 수 없으니 남겨 두려면 먼저 백업해 주세요.'))return
+ current=0
+ for(const k of kept)store.removeItem(k)
+ history.replaceState(null,'',location.pathname+location.search)
+ location.reload()
+}
 $('#save').onclick=()=>{
  const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,cfg,marks,last:store.qLast||null,places,read:readLog})],{type:'application/json'}))
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,cfg,marks,last:store.qLast||null,places})],{type:'application/json'}))
  a.download='quran-reader-'+new Date().toISOString().slice(0,10)+'.json';a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
@@ -282,7 +294,7 @@ $('#file').onchange=async e=>{
   for(const k of Object.keys(defaults))cfg[k]=data.cfg[k]
   marks=[...new Set([...marks,...data.marks])];store.qBookmarks=JSON.stringify(marks)
   if(data.last)store.qLast=data.last
-  mergeLog(data)
+  mergePlaces(data)
   apply();dlg.close();go()
  }catch{tell('꾸란 앱에서 내보낸 백업 파일을 선택해 주세요.')}
 }
@@ -350,39 +362,16 @@ function juzParts(j){
  }
  return parts
 }
-const views={surah:'수라',verse:'장·절',juz:'주즈',journey:'여정'}
+const views={surah:'수라',verse:'장·절',juz:'주즈'}
 let view=Object.hasOwn(views,store.qView)?store.qView:'surah',picked=0
 function setTitle(text){$('#title span').textContent=text;$('#where').textContent=''}
-// 읽던 자리 {장:[절,때]}와 읽은 절 {장:'1-7,10-12'}
+// 읽던 자리 {장:[절,때]}
 const saved=k=>{try{const x=JSON.parse(store[k]||'{}');return x&&typeof x==='object'?x:{}}catch{return {}}}
-let places=saved('qPlaces'),readLog=saved('qRead')
-const readSets=new Map()
-function readSet(n){
- if(!readSets.has(n)){
-  const set=new Set()
-  for(const part of String(readLog[n]||'').split(',')){
-   const [a,b=a]=part.split('-').map(Number)
-   if(a>=1)for(let v=a;v<=Math.min(b,counts[n-1]);v++)set.add(v)
-  }
-  readSets.set(n,set)
- }
- return readSets.get(n)
-}
-function saveRead(n){
- const list=[...readSet(n)].sort((a,b)=>a-b),parts=[]
- for(const v of list){const last=parts.at(-1);if(last&&last[1]===v-1)last[1]=v;else parts.push([v,v])}
- readLog[n]=parts.map(([a,b])=>a===b?a:a+'-'+b).join(',')
- store.qRead=JSON.stringify(readLog)
-}
-function mergeLog(data){
+let places=saved('qPlaces')
+function mergePlaces(data){
  for(let n=1;n<=114;n++){
   const place=data.places?.[n]
   if(Array.isArray(place)&&place[0]>=1&&place[0]<=counts[n-1]&&!(places[n]?.[1]>place[1]))places[n]=[Number(place[0]),Number(place[1])||0]
-  if(typeof data.read?.[n]==='string'&&/^[\d,-]*$/.test(data.read[n])){
-   const mine=new Set(readSet(n));readSets.delete(n);readLog[n]=data.read[n]
-   for(const v of mine)readSet(n).add(v)
-   if(readSet(n).size)saveRead(n);else delete readLog[n]
-  }
  }
  store.qPlaces=JSON.stringify(places)
 }
@@ -430,28 +419,13 @@ function remember(){
  $('#progress').style.width=((pos+1)/verses.length*100)+'%'
  $('#where').textContent='주즈 '+juzOf(current,pos+1)+' · '+(pos+1)+'절'
 }
-// 화면에 2초 넘게 머문 절을 읽은 것으로 센다. 스쳐 지나간 장은 읽던 수라에 넣지 않는다.
-let glimpsed=new Set(),rested=''
+// 2초 넘게 머문 자리만 적어, 스쳐 지나간 장은 읽던 수라에 넣지 않는다.
+let rested=''
 setInterval(()=>{
- const now=new Set()
- if(current&&!document.hidden&&!away&&!dlg.open&&picker.hidden){
-  for(const part of sections()){
-   const box=part.getBoundingClientRect(),n=part.dataset.n
-   if(box.bottom<60||box.top>innerHeight)continue
-   const list=[...part.querySelectorAll('.verse')],tops=list.map(topOf)
-   tops.forEach((y,i)=>{if(y<innerHeight-100&&(y>=60||(tops[i+1]??part.querySelector('article').getBoundingClientRect().bottom)>200))now.add(n+':'+(i+1))})
-  }
-  const changed=new Set()
-  for(const key of now)if(glimpsed.has(key)){
-   const [n,v]=key.split(':').map(Number)
-   if(!readSet(n).has(v)){readSet(n).add(v);changed.add(n)}
-  }
-  changed.forEach(saveRead)
-  const spot=store.qLast,[n,v]=spot.split(':').map(Number)
-  if(n===current&&spot===rested&&places[n]?.[0]!==v){places[n]=[v,Date.now()];store.qPlaces=JSON.stringify(places)}
-  rested=spot
- }
- glimpsed=now
+ if(!current||document.hidden||away||dlg.open||!picker.hidden||!welcome.hidden)return
+ const spot=store.qLast,[n,v]=spot.split(':').map(Number)
+ if(n===current&&spot===rested&&places[n]?.[0]!==v){places[n]=[v,Date.now()];store.qPlaces=JSON.stringify(places)}
+ rested=spot
 },2000)
 let lastY=0,distance=0
 function trackScroll(){
@@ -476,7 +450,8 @@ function trackScroll(){
 addEventListener('scroll',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(trackScroll)},{passive:true})
 function lines(b,n,dual){
  // 1·9장이 아닌 장의 첫머리 바스말라는 절 번호가 없다. Tanzil 원문은 이를 1절 앞에 붙여 두므로 대조 화면에서만 나누어 보인다.
- let html='',opened=false,active=0,opening=false
+ // 이 바스말라는 설정에서 켤 때만 보인다. 1장 1절과 27장 30절은 본문이라 늘 보인다.
+ let html='',opened=false,active=0,opening=false,begun=false
  const first=dual?original[n-1][0].split(' '):[]
  function closeLine(){if(opened)html+='</div>';opened=false}
  function closePair(){
@@ -493,11 +468,12 @@ function lines(b,n,dual){
    if(a){active=a;html+='<div class="pair"><div class="ko">'}
   }
   if(dual&&!a&&!active&&!opening&&t&&!t.startsWith('#')){
-   closeLine();opening=true;active='opening';html+='<div class="pair"><div class="ko">'
+   closeLine();opening=true;active='opening';html+='<div class="pair basmala"><div class="ko">'
   }
+  if(a)begun=true
   const fresh=!opened
   if(!opened){
-   html+='<div class="'+(d>=2?'poem':'line')+'" style="'+(d===1?'text-indent:1em':'padding-left:'+Math.max(d,0)+'em')+'">'
+   html+='<div class="'+(d>=2?'poem':'line')+(begun||t.startsWith('#')?'':' basmala')+'" style="'+(d===1?'text-indent:1em':'padding-left:'+Math.max(d,0)+'em')+'">'
    opened=true
   }
   if(a){
@@ -540,7 +516,7 @@ function syncChapters(n){
 }
 document.addEventListener('keydown',e=>{
  const id={ArrowLeft:'prevChapter',ArrowRight:'nextChapter'}[e.key]
- if(!id||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||dlg.open||!picker.hidden||$('#readingTools').hidden||e.target.closest('input,select,textarea,.scrollTable'))return
+ if(!id||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||dlg.open||!picker.hidden||!welcome.hidden||$('#readingTools').hidden||e.target.closest('input,select,textarea,.scrollTable'))return
  e.preventDefault();$('#'+id).click()
 })
 function introPage(){
@@ -596,14 +572,6 @@ function verseView(last,verse){
 }
 function juzView(){
  return '<div class="juzList">'+juz.map((start,i)=>'<div class="juz"><h3><button data-go="'+start.join(':')+'">주즈 '+(i+1)+'<span>'+start.join(':')+'부터</span></button></h3>'+juzParts(i+1).map(([n,from,to])=>'<button data-go="'+n+':'+from+'"><small>'+n+'</small>'+esc(books[n-1].name)+'<span>'+from+(to>from?'–'+to:'')+'절</span></button>').join('')+'</div>').join('')+'</div>'
-}
-function journeyView(){
- const done=counts.map((c,i)=>readSet(i+1).size),sum=done.reduce((a,b)=>a+b,0),full=done.filter((x,i)=>x===counts[i]).length
- const percent=sum&&sum<6236?Math.min(99.9,Math.max(.1,sum/62.36)).toFixed(1):sum?100:0
- return '<div class="journey"><p><b>'+percent+'%</b><span>6,236절 가운데 '+sum.toLocaleString('ko')+'절 · 다 읽은 수라 '+full+'장</span></p><div class="map">'+books.map((b,i)=>{
-  const part=done[i]/counts[i]
-  return '<button data-go="'+(i+1)+(places[i+1]&&part<1?':'+places[i+1][0]:'')+'" class="'+(part===1?'full':'')+'" style="--p:'+(part?Math.max(8,Math.round(part*100)):0)+'%" title="'+esc(b.name)+'" aria-label="'+(i+1)+'장 '+esc(b.name)+', '+counts[i]+'절 가운데 '+done[i]+'절 읽음">'+(i+1)+'</button>'
- }).join('')+'</div><p class="orderNote">화면에 2초 넘게 머문 절을 읽은 것으로 세요. 기록은 이 기기에만 저장되고, 설정의 백업에 함께 담겨요.</p>'+(sum?'<button id="restart">읽은 기록 지우고 처음부터</button>':'')+'</div>'
 }
 function recentView(last){
  const list=Object.entries(places).map(([n,[v,at]])=>({n:Number(n),v,at})).filter(x=>x.n!==last&&x.v>1&&x.v<counts[x.n-1]).sort((a,b)=>b.at-a.at).slice(0,4)
@@ -705,13 +673,9 @@ function render(){
  const resume='<button class="resume" data-go="'+last+':'+verse+'"><img alt="" src="icon.png"><span><small>'+(store.qLast?'이어 읽기':'첫 장 읽기')+'</small><b>'+last+'장 '+esc(books[last-1].name)+' · '+verse+'절</b></span><i aria-hidden="true">›</i></button>'
  const introLink='<button class="introLink" data-go="intro"><strong>서론</strong><span>번역 원칙과 작업의 기록</span><b>›</b></button>'
  const tabs='<div class="segments" id="views" role="group" aria-label="찾아가기">'+Object.entries(views).map(([k,label])=>'<button data-view="'+k+'" aria-pressed="'+(k===view)+'">'+label+'</button>').join('')+'</div>'
- main.innerHTML=resume+recentView(store.qLast?last:0)+introLink+tabs+(view==='juz'?juzView():view==='journey'?journeyView():view==='verse'?verseView(last,verse):surahView())
+ main.innerHTML=resume+recentView(store.qLast?last:0)+introLink+tabs+(view==='juz'?juzView():view==='verse'?verseView(last,verse):surahView())
  if(view==='surah')$('#sort').onchange=e=>{sort=store.qSort=e.target.value;keepScroll(render);if(pointer==='key')$('#sort').focus({preventScroll:true})}
  if(view==='verse')$('.pick').onchange=e=>{picked=Number(e.target.value);keepScroll(render)}
- if($('#restart'))$('#restart').onclick=()=>{
-  if(!confirm('읽은 기록을 모두 지울까요? 북마크와 읽던 자리는 그대로 남아요.'))return
-  readLog={};readSets.clear();store.qRead='{}';keepScroll(render)
- }
  return}
 
  main.innerHTML=surahPart(n)
@@ -722,6 +686,27 @@ function render(){
  settle();extendUp();settle()
  remember()
 }
+// 앱을 열 때 보이는 안내. ‘다시 보지 않기’를 고르면 설정에서만 연다. 그림은 실제 단추에서 가져와 늘 같게 한다.
+const welcome=$('#welcome')
+const tour=[
+ ['#home','수라와 절 고르기','위쪽 제목을 누르면 다른 수라나 절로 바로 가요.'],
+ ['#glass','찾기','낱말, 수라 이름, 2:255 같은 절 번호로 찾아요.'],
+ ['#toggleNotes','주석 보기','본문의 작은 숫자를 누르면 설명이 열려요.'],
+ ['#parallel','아랍어 원문과 대조하기','아래쪽 원문 대조를 누르면 절마다 원문이 보여요.'],
+ ['#marks','북마크','절 번호를 누르면 저장되고, 책갈피 단추에 모여요.'],
+ ['#settings','내게 맞추기','설정에서 글꼴, 글자 크기, 배경, 바스말라를 바꿔요.']
+]
+function showWelcome(){
+ welcome.innerHTML='<div class="tour" tabindex="-1"><img src="icon.png" alt=""><h2 id="welcomeTitle">꾸란 의미의 한국어 새번역</h2><p>이렇게 읽을 수 있어요.</p><ul>'+tour.map(([from,name,text])=>'<li>'+$(from+' svg').outerHTML+'<div><b>'+name+'</b><span>'+text+'</span></div></li>').join('')+'</ul></div><div class="begin"><label><input type="checkbox" id="hush"'+(store.qWelcome==='off'?' checked':'')+'>다시 보지 않기</label><button id="begin">읽기 시작</button></div>'
+ for(const el of document.body.children)if(el!==welcome)el.inert=true
+ welcome.hidden=false;$('.tour').focus({preventScroll:true})
+ $('#begin').onclick=()=>{
+  if($('#hush').checked)store.qWelcome='off';else store.removeItem('qWelcome')
+  welcome.hidden=true
+  for(const el of document.body.children)el.inert=false
+ }
+}
+$('#help').onclick=()=>{dlg.close();showWelcome()}
 document.onclick=e=>{
  // 주석 목록을 펴고 접을 때는 누른 자리를 붙든다.
  const fold=e.target.closest('.notes summary')
@@ -742,4 +727,6 @@ find.onkeydown=e=>{if(e.key==='Escape'){find.value='';header.classList.remove('s
 history.scrollRestoration='manual'
 window.onhashchange=()=>{find.value='';render()}
 render()
+if(store.qWelcome!=='off'&&!sessionStorage.qRefresh)showWelcome()
+sessionStorage.removeItem('qRefresh')
 for(const f of new Set([cfg.face,cfg.nameFace]))if(f!=='italic')useFace(f)
