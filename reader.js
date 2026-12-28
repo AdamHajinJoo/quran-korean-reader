@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s),main=$('main'),nav=$('nav'),find=$('#find'),dlg=$('dialog'),store=localStorage
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let marks=JSON.parse(store.qBookmarks||'[]'),notes=[]
-const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,auto:false,debug:false}
+const defaults={theme:'auto',paper:0,color:0,face:'bm',size:19,lh:1.6,nameFace:'bg',showNotes:true,showRuby:true,showHead:true,showNums:true,auto:false,debug:false}
 // Migrate only previously shipped defaults. Preserve custom reader choices.
 if(!store.qrEdition2){
  if(store.qrlh==='1.9')store.qrlh='1.6'
@@ -32,7 +32,7 @@ $('#modes').innerHTML=Object.entries(modes).map(([k,label])=>'<button data-theme
 for(const [k,label] of [['size','글자 크기'],['lh','줄 간격']]){
  $('#steps').insertAdjacentHTML('beforeend','<div class="row">'+label+'<div class="step">'+['줄이기','초기화','늘리기'].map((name,i)=>'<button aria-label="'+label+' '+name+'" data-key="'+k+'" data-step="'+(i-1)+'">'+['−','','＋'][i]+'</button>').join('')+'</div></div>')
 }
-for(const [k,label] of [['showRuby','이름 위 병기'],['showHead','소제목']]){
+for(const [k,label] of [['showNums','절 번호'],['showRuby','이름 위 병기'],['showHead','소제목']]){
  $('#reading').insertAdjacentHTML('beforeend','<label class="row">'+label+'<input type="checkbox" role="switch" id="'+k+'"></label>')
 }
 function apply(){
@@ -49,7 +49,7 @@ function apply(){
  style.setProperty('--nameFace',cfg.nameFace==='italic'?cfg.face:cfg.nameFace)
  $('#face').value=cfg.face
  $('#toggleNotes').setAttribute('aria-pressed',cfg.showNotes)
- for(const k of ['Notes','Ruby','Head'])root.classList.toggle('hide'+k,!cfg['show'+k])
+ for(const k of ['Notes','Ruby','Head','Nums'])root.classList.toggle('hide'+k,!cfg['show'+k])
  for(const [k,v] of Object.entries({face:cfg.face,size:cfg.size+'px',lh:cfg.lh,paper:papers[cfg.paper][mode],green:colors[cfg.color][mode],accent:colors[cfg.color||4][mode]}))style.setProperty('--'+k,v)
  document.querySelectorAll('[data-theme]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.theme===cfg.theme))
  for(const [k,list] of [['paper',papers],['color',colors]]){
@@ -62,7 +62,7 @@ function apply(){
   })
  }
  for(const k of ['size','lh'])$('[data-key="'+k+'"][data-step="0"]').textContent=k==='size'?cfg.size+'px':cfg.lh.toFixed(1)
- $('#diag').textContent=cfg.debug?'로컬 읽기 · '+index.length+'절 · '+notes.length+'개 주석(현재 장) · '+marks.length+'개 북마크 · '+(navigator.wakeLock?'화면 유지 지원':'화면 유지 미지원'):''
+ $('#diag').textContent=cfg.debug?'로컬 읽기 · '+index.length+'절 · '+notes.length+'개 주석(펼친 장) · '+marks.length+'개 북마크 · '+(navigator.wakeLock?'화면 유지 지원':'화면 유지 미지원'):''
 }
 system.onchange=apply
 $('section').onclick=e=>{
@@ -123,7 +123,7 @@ const wide=matchMedia('(min-width:1000px)')
 wide.onchange=()=>{if(dlg.open){dlg.close();showPanel()}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dlg.open&&!dlg.matches(':modal'))dlg.close()})
 function showPanel(){
- closeNote()
+ closeNote();closePicker()
  if(wide.matches)dlg.show();else dlg.showModal()
  dlg.scrollTop=0
 }
@@ -179,29 +179,32 @@ function openNote(sup,hover=false){
 function flash(el){
  for(const x of document.querySelectorAll('.flash'))x.classList.remove('flash')
  el.classList.add('flash');el.scrollIntoView({block:'center'});el.focus({preventScroll:true})
+ takeAnchor()
 }
 function toList(sup){
  const {k}=notes[sup.dataset.note-1]
  closeNote()
- if(!away)left={id:Number(sup.dataset.note),y:scrollY}
+ if(!away)left={id:Number(sup.dataset.note),top:sup.getBoundingClientRect().top}
  away=true
- flash([...main.querySelectorAll('.notes li')].find(li=>li.dataset.k===k))
+ const list=(sup.closest('.surah')||main).querySelector('.notes')
+ list.open=true
+ flash([...list.querySelectorAll('li')].find(li=>li.dataset.k===k))
 }
 function toText(id){
  flash(main.querySelector('sup[data-note="'+id+'"]'))
  // 떠난 주석으로 돌아가면 화면도 떠날 때의 자리로 되돌린다.
- if(away&&left.id===id)scrollTo(0,left.y)
- away=false
+ if(away&&left.id===id)scrollBy(0,main.querySelector('sup[data-note="'+id+'"]').getBoundingClientRect().top-left.top)
+ away=false;takeAnchor()
 }
 // 같은 주석을 여러 번 부르면 목록에는 한 번만 적고 돌아갈 곳을 모두 단다.
-function noteList(credit=''){
+function noteList(credit='',base=0,open=false){
  const items=new Map()
- notes.forEach(({k,t},i)=>items.has(k)?items.get(k).ids.push(i+1):items.set(k,{t,ids:[i+1]}))
+ notes.forEach(({k,t},i)=>i<base?0:items.has(k)?items.get(k).ids.push(i+1):items.set(k,{t,ids:[i+1]}))
  if(!items.size)return ''
- return '<section class="notes" aria-label="주석"><h3>주석</h3><ol>'+[...items].map(([k,{t,ids}])=>'<li tabindex="-1" data-k="'+esc(k)+'"><span>'+ids.map((id,i)=>{
+ return '<details class="notes"'+(open?' open':'')+'><summary>주석 <small>'+items.size+'개</small></summary><ol>'+[...items].map(([k,{t,ids}])=>'<li tabindex="-1" data-k="'+esc(k)+'"><span>'+ids.map((id,i)=>{
   const label=k+(ids.length>1?'.'+(i+1):'')
   return '<button data-back="'+id+'" aria-label="주석 '+esc(label)+' 본문으로 돌아가기">'+esc(label)+'</button>'
- }).join('')+'</span><div class="note">'+format(t.trim())+'</div></li>').join('')+'</ol>'+(credit?'<p class="source">'+format(credit)+'</p>':'')+'</section>'
+ }).join('')+'</span><div class="note">'+format(t.trim())+'</div></li>').join('')+'</ol>'+(credit?'<p class="source">'+format(credit)+'</p>':'')+'</details>'
 }
 main.addEventListener('pointerover',e=>{
  const sup=e.target.closest('sup')
@@ -260,7 +263,7 @@ $('#reload').onclick=refresh
 $('#defaults').onclick=()=>{Object.assign(cfg,defaults);until=0;clearTimeout(timer);wake();$('#awake').value='0';apply();tell('글꼴과 읽기 설정을 복원했어요.')}
 $('#save').onclick=()=>{
  const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,cfg,marks,last:store.qLast||null})],{type:'application/json'}))
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,cfg,marks,last:store.qLast||null,places,read:readLog})],{type:'application/json'}))
  a.download='quran-reader-'+new Date().toISOString().slice(0,10)+'.json';a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
@@ -273,11 +276,13 @@ $('#file').onchange=async e=>{
   const data=JSON.parse(await f.text())
   const ref=x=>typeof x==='string'&&index.some(r=>r.n+':'+r.v===x)
   if(data.cfg&&data.cfg.nameFace===undefined)data.cfg.nameFace=data.cfg.gothic?'bg':'italic'
+  data.cfg={...defaults,...data.cfg}
   if(data.version!==1||!Array.isArray(data.marks)||data.marks.length>index.length||!data.marks.every(x=>typeof x==='string'&&x.startsWith('quran:')&&ref(x.slice(6)))||(data.last&&!ref(data.last))||!Object.keys(defaults).every(k=>valid(k,data.cfg[k])))throw Error()
   if(!confirm('북마크는 합치고 읽기 설정과 마지막 위치는 백업 내용으로 바꿀까요?'))return
   for(const k of Object.keys(defaults))cfg[k]=data.cfg[k]
   marks=[...new Set([...marks,...data.marks])];store.qBookmarks=JSON.stringify(marks)
   if(data.last)store.qLast=data.last
+  mergeLog(data)
   apply();dlg.close();go()
  }catch{tell('꾸란 앱에서 내보낸 백업 파일을 선택해 주세요.')}
 }
@@ -296,11 +301,11 @@ function inline(t,b){
  if(!(i%2))return format(s)
  // 문장 안에 바로 적은 주석(^[…])은 번호가 없어 ※에 차례를 붙여 구별한다.
  const k=s.slice(2,-1),own=s.startsWith('^')
- const id=notes.push({k:own?'※'+(notes.filter(x=>x.k.startsWith('※')).length+1):k,t:own?k:b.notes[k]||k})
+ const id=notes.push({k:own?'※'+(notes.slice(noteBase).filter(x=>x.k.startsWith('※')).length+1):k,t:own?k:b.notes[k]||k})
  return '<sup role="button" aria-label="주석 '+(own?notes[id-1].k:esc(k))+'" tabindex="0" data-note="'+id+'">'+(own?'※':esc(k))+'</sup>'
  }).join('')
 }
-let index=[]
+let noteBase=0,index=[]
 function buildIndex(){
  index=[]
 books.forEach((b,i)=>{
@@ -322,8 +327,15 @@ function go(dest=''){
 }
 $('#home').onclick=()=>go()
 $('#marks').onclick=()=>go('marks')
-function results(rows,msg){
- main.innerHTML=rows.map(({n,v,t})=>'<button class="result" data-go="'+n+':'+v+'"><small>'+n+'장 '+esc(books[n-1].name)+' · '+v+'절</small>'+esc(t)+'</button>').join('')||'<p>'+msg+'</p>'
+let searchFrom=0,scoped=false
+function results(rows,msg,q=''){
+ let head=''
+ if(q&&searchFrom){
+  const here=rows.filter(r=>r.n===searchFrom)
+  head='<div class="segments" id="scope" role="group" aria-label="찾을 범위">'+[['','전체',rows],['1',searchFrom+'장 '+books[searchFrom-1].name,here]].map(([k,label,list])=>'<button data-scope="'+k+'" aria-pressed="'+(scoped===!!k)+'">'+esc(label)+' '+list.length+'</button>').join('')+'</div>'
+  if(scoped)rows=here
+ }
+ main.innerHTML=head+(rows.map(({n,v,t})=>'<button class="result" data-go="'+n+':'+v+'"><small>'+n+'장 '+esc(books[n-1].name)+' · '+v+'절</small>'+esc(t)+'</button>').join('')||'<p>'+msg+'</p>')
 }
 const counts=books.map(b=>b.rows.filter(r=>r[1]).length)
 const arabic=b=>esc(b.title.match(/[(]([^)]+)[)]/)?.[1]||'')
@@ -338,27 +350,115 @@ function juzParts(j){
  }
  return parts
 }
-const views={surah:'수라',verse:'장·절',juz:'주즈'}
-let view=Object.hasOwn(views,store.qView)?store.qView:'surah',picked=0,locate=0
+const views={surah:'수라',verse:'장·절',juz:'주즈',journey:'여정'}
+let view=Object.hasOwn(views,store.qView)?store.qView:'surah',picked=0
 function setTitle(text){$('#title span').textContent=text;$('#where').textContent=''}
-let verses=[],current=0,frame
+// 읽던 자리 {장:[절,때]}와 읽은 절 {장:'1-7,10-12'}
+const saved=k=>{try{const x=JSON.parse(store[k]||'{}');return x&&typeof x==='object'?x:{}}catch{return {}}}
+let places=saved('qPlaces'),readLog=saved('qRead')
+const readSets=new Map()
+function readSet(n){
+ if(!readSets.has(n)){
+  const set=new Set()
+  for(const part of String(readLog[n]||'').split(',')){
+   const [a,b=a]=part.split('-').map(Number)
+   if(a>=1)for(let v=a;v<=Math.min(b,counts[n-1]);v++)set.add(v)
+  }
+  readSets.set(n,set)
+ }
+ return readSets.get(n)
+}
+function saveRead(n){
+ const list=[...readSet(n)].sort((a,b)=>a-b),parts=[]
+ for(const v of list){const last=parts.at(-1);if(last&&last[1]===v-1)last[1]=v;else parts.push([v,v])}
+ readLog[n]=parts.map(([a,b])=>a===b?a:a+'-'+b).join(',')
+ store.qRead=JSON.stringify(readLog)
+}
+function mergeLog(data){
+ for(let n=1;n<=114;n++){
+  const place=data.places?.[n]
+  if(Array.isArray(place)&&place[0]>=1&&place[0]<=counts[n-1]&&!(places[n]?.[1]>place[1]))places[n]=[Number(place[0]),Number(place[1])||0]
+  if(typeof data.read?.[n]==='string'&&/^[\d,-]*$/.test(data.read[n])){
+   const mine=new Set(readSet(n));readSets.delete(n);readLog[n]=data.read[n]
+   for(const v of mine)readSet(n).add(v)
+   if(readSet(n).size)saveRead(n);else delete readLog[n]
+  }
+ }
+ store.qPlaces=JSON.stringify(places)
+}
+let verses=[],current=0,frame,idle,shown='',anchor=null,tall=0
+const sections=()=>[...main.querySelectorAll('.surah')]
+const topOf=el=>el.getBoundingClientRect().top
+// 보고 있던 줄을 기억했다가, 위쪽에 장이 붙거나 글꼴이 바뀌어도 그 자리에 붙들어 둔다.
+function takeAnchor(){
+ anchor=null;tall=main.offsetHeight
+ if(!current)return
+ const list=[...main.querySelectorAll('.surah h2'),...verses]
+ const el=list.filter(x=>{const y=topOf(x);return y>=60&&y<innerHeight}).sort((a,b)=>topOf(a)-topOf(b))[0]||verses.findLast(x=>topOf(x)<60)||verses[0]
+ if(el)anchor={id:el.id,top:topOf(el)}
+}
+function realign(){
+ tall=main.offsetHeight
+ const el=anchor&&document.getElementById(anchor.id)
+ if(!el)return
+ const shift=topOf(el)-anchor.top
+ if(Math.abs(shift)>1){scrollBy({top:shift,behavior:'instant'});lastY=scrollY}
+}
+new ResizeObserver(realign).observe(main)
+function enter(n){
+ current=n;picked=0
+ verses=[...main.querySelectorAll('.surah[data-n="'+n+'"] .verse')]
+ setTitle(n+'장 '+books[n-1].name);syncChapters(n)
+ if(parseInt(location.hash.slice(1))!==n)history.replaceState(null,'','#'+n)
+ shown=location.hash
+}
 function remember(){
- // 주소가 이미 다른 화면으로 바뀌었으면 맨 위로 올라간 위치를 읽던 곳으로 적지 않는다.
+ // 주소가 이미 다른 화면으로 바뀌었으면 읽던 곳을 고쳐 적지 않는다.
+ if(!current||location.hash!==shown)return
  // 주석 목록으로 건너간 동안에도 읽던 자리를 지킨다.
- if(away&&main.querySelector('.notes')?.getBoundingClientRect().top<innerHeight)return
- away=false
- if(!current||!verses.length||parseInt(location.hash.slice(1))!==current)return
+ if(away){
+  const box=main.querySelector('sup[data-note="'+left.id+'"]')?.closest('.surah')?.querySelector('.notes').getBoundingClientRect()
+  if(box&&box.top<innerHeight&&box.bottom>60)return
+  away=false
+ }
+ const here=sections().findLast(x=>topOf(x)<=125)
+ if(here&&Number(here.dataset.n)!==current)enter(Number(here.dataset.n))
  let pos=0
- for(let i=1;i<verses.length&&verses[i].getBoundingClientRect().top<=125;i++)pos=i
- 
+ for(let i=1;i<verses.length&&topOf(verses[i])<=125;i++)pos=i
  const val=current+':'+(pos+1)
  if(store.qLast!==val)store.qLast=val
  $('#progress').style.width=((pos+1)/verses.length*100)+'%'
  $('#where').textContent='주즈 '+juzOf(current,pos+1)+' · '+(pos+1)+'절'
 }
+// 화면에 2초 넘게 머문 절을 읽은 것으로 센다. 스쳐 지나간 장은 읽던 수라에 넣지 않는다.
+let glimpsed=new Set(),rested=''
+setInterval(()=>{
+ const now=new Set()
+ if(current&&!document.hidden&&!away&&!dlg.open&&picker.hidden){
+  for(const part of sections()){
+   const box=part.getBoundingClientRect(),n=part.dataset.n
+   if(box.bottom<60||box.top>innerHeight)continue
+   const list=[...part.querySelectorAll('.verse')],tops=list.map(topOf)
+   tops.forEach((y,i)=>{if(y<innerHeight-100&&(y>=60||(tops[i+1]??part.querySelector('article').getBoundingClientRect().bottom)>200))now.add(n+':'+(i+1))})
+  }
+  const changed=new Set()
+  for(const key of now)if(glimpsed.has(key)){
+   const [n,v]=key.split(':').map(Number)
+   if(!readSet(n).has(v)){readSet(n).add(v);changed.add(n)}
+  }
+  changed.forEach(saveRead)
+  const spot=store.qLast,[n,v]=spot.split(':').map(Number)
+  if(n===current&&spot===rested&&places[n]?.[0]!==v){places[n]=[v,Date.now()];store.qPlaces=JSON.stringify(places)}
+  rested=spot
+ }
+ glimpsed=now
+},2000)
 let lastY=0,distance=0
 function trackScroll(){
- remember()
+ // 글꼴이 막 바뀐 참이면 밀려난 자리를 기억하지 않고 먼저 되돌린다.
+ if(main.offsetHeight!==tall)realign()
+ remember();extendDown();takeAnchor()
+ clearTimeout(idle);idle=setTimeout(extendUp,140)
  const y=Math.max(0,scrollY),delta=y-lastY
  lastY=y
  const tools=$('#readingTools')
@@ -395,11 +495,16 @@ function lines(b,n,dual){
   if(dual&&!a&&!active&&!opening&&t&&!t.startsWith('#')){
    closeLine();opening=true;active='opening';html+='<div class="pair"><div class="ko">'
   }
+  const fresh=!opened
   if(!opened){
    html+='<div class="'+(d>=2?'poem':'line')+'" style="'+(d===1?'text-indent:1em':'padding-left:'+Math.max(d,0)+'em')+'">'
    opened=true
   }
-  if(a)html+='<button id="v'+a+'" data-mark="quran:'+n+':'+a+'" class="verse '+(marks.includes('quran:'+n+':'+a)?'saved':'')+'" title="북마크 전환">'+a+'</button> '
+  if(a){
+   // 운문에서 줄 첫머리에 오는 절 번호는 왼쪽 여백에 내어 달아 글줄을 가지런히 한다.
+   const keep=marks.includes('quran:'+n+':'+a),hang=fresh&&d>=2
+   html+='<button id="v'+n+'-'+a+'" data-mark="quran:'+n+':'+a+'" class="verse'+(keep?' saved':'')+(hang?' hang':'')+'" aria-pressed="'+keep+'" title="북마크 전환">'+a+'</button>'+(hang?'':'<span class="gap"> </span>')
+  }
   html+=t.startsWith('#')?'<h3>'+inline(t.replace(/^#+ */,''),b)+'</h3>':inline(t,b)||'<br>'
  }
  closeLine();closePair()
@@ -414,20 +519,12 @@ function syncTools(){
  $('#parallel').disabled=!available
  if(!available)$('#parallel').title='Update.command를 실행해 원문을 추가하세요'
 }
-function keepPosition(fn){
- const v=verses.find(x=>x.getBoundingClientRect().top>=60)||verses.at(-1)
- const top=v?.getBoundingClientRect().top
- fn()
- if(v&&top<innerHeight){
-  const el=document.getElementById(v.id)
-  if(el)scrollBy(0,el.getBoundingClientRect().top-top)
- }
-}
+function keepPosition(fn){takeAnchor();fn();realign()}
 $('#toggleNotes').onclick=()=>keepPosition(()=>{cfg.showNotes=!cfg.showNotes;apply();syncTools()})
 $('#parallel').onclick=()=>{
  if(!available)return
  dual=!dual;store.qParallel=dual
- keepPosition(()=>render(true))
+ rebuild()
 }
 // 0은 서론이다. 앞뒤 장 단추는 본문 어디서나 닿도록 아래 도구 막대 양 끝에 둔다.
 function syncChapters(n){
@@ -443,7 +540,7 @@ function syncChapters(n){
 }
 document.addEventListener('keydown',e=>{
  const id={ArrowLeft:'prevChapter',ArrowRight:'nextChapter'}[e.key]
- if(!id||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||dlg.open||$('#readingTools').hidden||e.target.closest('input,select,textarea,.scrollTable'))return
+ if(!id||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||dlg.open||!picker.hidden||$('#readingTools').hidden||e.target.closest('input,select,textarea,.scrollTable'))return
  e.preventDefault();$('#'+id).click()
 })
 function introPage(){
@@ -476,7 +573,7 @@ function introPage(){
   html+='<'+tag+'>'+md(heading?heading[2]:t)+'</'+tag+'>'
  }
  close()
- main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'+noteList()
+ main.innerHTML=html+'</article><footer><button data-go="">목차</button><button data-go="1">1장 개경 ›</button></footer>'+noteList('',0,true)
  syncChapters(0)
 }
 const sorts={
@@ -500,21 +597,107 @@ function verseView(last,verse){
 function juzView(){
  return '<div class="juzList">'+juz.map((start,i)=>'<div class="juz"><h3><button data-go="'+start.join(':')+'">주즈 '+(i+1)+'<span>'+start.join(':')+'부터</span></button></h3>'+juzParts(i+1).map(([n,from,to])=>'<button data-go="'+n+':'+from+'"><small>'+n+'</small>'+esc(books[n-1].name)+'<span>'+from+(to>from?'–'+to:'')+'절</span></button>').join('')+'</div>').join('')+'</div>'
 }
+function journeyView(){
+ const done=counts.map((c,i)=>readSet(i+1).size),sum=done.reduce((a,b)=>a+b,0),full=done.filter((x,i)=>x===counts[i]).length
+ const percent=sum&&sum<6236?Math.min(99.9,Math.max(.1,sum/62.36)).toFixed(1):sum?100:0
+ return '<div class="journey"><p><b>'+percent+'%</b><span>6,236절 가운데 '+sum.toLocaleString('ko')+'절 · 다 읽은 수라 '+full+'장</span></p><div class="map">'+books.map((b,i)=>{
+  const part=done[i]/counts[i]
+  return '<button data-go="'+(i+1)+(places[i+1]&&part<1?':'+places[i+1][0]:'')+'" class="'+(part===1?'full':'')+'" style="--p:'+(part?Math.max(8,Math.round(part*100)):0)+'%" title="'+esc(b.name)+'" aria-label="'+(i+1)+'장 '+esc(b.name)+', '+counts[i]+'절 가운데 '+done[i]+'절 읽음">'+(i+1)+'</button>'
+ }).join('')+'</div><p class="orderNote">화면에 2초 넘게 머문 절을 읽은 것으로 세요. 기록은 이 기기에만 저장되고, 설정의 백업에 함께 담겨요.</p>'+(sum?'<button id="restart">읽은 기록 지우고 처음부터</button>':'')+'</div>'
+}
+function recentView(last){
+ const list=Object.entries(places).map(([n,[v,at]])=>({n:Number(n),v,at})).filter(x=>x.n!==last&&x.v>1&&x.v<counts[x.n-1]).sort((a,b)=>b.at-a.at).slice(0,4)
+ return list.length?'<h2 class="sub">읽던 수라</h2><div class="recent">'+list.map(({n,v})=>'<button data-go="'+n+':'+v+'"><strong>'+esc(books[n-1].name)+'</strong><span>'+n+'장 '+v+'절</span><i style="--p:'+Math.round(v/counts[n-1]*100)+'%"></i></button>').join('')+'</div>':''
+}
+// 제목을 누르면 읽던 화면 위에 작은 창으로 수라와 절을 고른다.
+const picker=$('#picker')
+let pickTab='surah'
+function closePicker(refocus=false){
+ if(picker.hidden)return
+ picker.hidden=true;$('#title').setAttribute('aria-expanded','false')
+ if(refocus)$('#title').focus()
+}
+function openPicker(){
+ closeNote()
+ if(!current)pickTab='surah'
+ const here=current||(location.hash==='#intro'?'intro':0),verse=Number((store.qLast||'').split(':')[1])
+ const tabs=current?'<div class="segments" role="group" aria-label="고를 것">'+[['surah','수라'],['verse',books[current-1].name+' 절']].map(([k,label])=>'<button data-pick="'+k+'" aria-pressed="'+(k===pickTab)+'">'+esc(label)+'</button>').join('')+'</div>':'<strong>수라</strong>'
+ const order=pickTab==='surah'?'<select id="pickSort" aria-label="정렬 순서">'+Object.entries(sorts).map(([k,[label]])=>'<option value="'+k+'"'+(k===sort?' selected':'')+'>'+label+'</option>').join('')+'</select>':''
+ const body=pickTab==='surah'
+  ?(sort==='number'?'<button data-go="intro" class="'+(here==='intro'?'here':'')+'"><small>·</small>서론</button>':'')+books.map((x,i)=>({x,i})).sort(sorts[sort][1]).map(({x,i})=>'<button data-go="'+(i+1)+'" class="'+(i+1===here?'here':'')+'"><small>'+(i+1)+'</small>'+esc(x.name)+'<span>'+(sort==='revealed'?x.order+'번째':counts[i]+'절')+'</span></button>').join('')
+  :'<div class="numbers">'+Array.from({length:counts[current-1]},(_,i)=>'<button data-go="'+current+':'+(i+1)+'" class="'+(marks.includes('quran:'+current+':'+(i+1))?'saved ':'')+(i+1===verse?'here':'')+'" aria-label="'+(i+1)+'절">'+(i+1)+'</button>').join('')+'</div>'
+ picker.innerHTML='<div class="pickHead">'+tabs+order+'</div><div class="pickBody '+pickTab+'">'+body+'</div>'
+ picker.hidden=false;$('#title').setAttribute('aria-expanded','true')
+ const box=$('#title').getBoundingClientRect(),room=document.documentElement.clientWidth
+ picker.style.left=Math.max(12,Math.min(box.left+box.width/2-picker.offsetWidth/2,room-picker.offsetWidth-12))+'px'
+ if(order)$('#pickSort').onchange=e=>{sort=store.qSort=e.target.value;openPicker()}
+ const el=picker.querySelector('.here')||picker.querySelector('[data-go]'),list=$('.pickBody')
+ list.scrollTop=el.offsetTop-list.clientHeight/2+el.offsetHeight/2
+ el.focus({preventScroll:true})
+}
+document.addEventListener('pointerup',e=>{
+ if(picker.hidden||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>10||e.target.closest('#picker,#title'))return
+ closedAt=e.timeStamp;closePicker()
+ // 창을 닫으려고 누른 자리에 있던 단추까지 눌리지 않게 한다.
+ if(!e.target.closest('header')){
+  const stop=x=>{x.stopPropagation();x.preventDefault()}
+  addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>removeEventListener('click',stop,true),400)
+ }
+},true)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePicker(true)})
+addEventListener('resize',()=>closePicker())
 function keepScroll(fn){const y=scrollY;fn();scrollTo(0,y)}
-function render(preserve=false){
+function surahPart(n){
+ const b=books[n-1]
+ noteBase=notes.length
+ const base=noteBase,body=lines(b,n,dual)
+ return '<div class="surah" data-n="'+n+'"><article class="'+(dual?'parallel':'single')+'"><h2 id="s'+n+'"><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'+body+'</article>'+noteList(b.credit,base)+'</div>'
+}
+// 다음 장은 끝에 닿기 전에 미리 붙인다. 앞 장은 스크롤이 멈춘 사이에 붙이고 보던 자리를 붙든다.
+function extendDown(){
+ if(!current)return
+ for(let last=sections().at(-1);last&&Number(last.dataset.n)<114&&last.getBoundingClientRect().bottom<innerHeight*3;last=sections().at(-1))last.insertAdjacentHTML('afterend',surahPart(Number(last.dataset.n)+1))
+}
+function extendUp(){
+ if(!current||away||openSup||pressed)return
+ for(let first=sections()[0];first&&Number(first.dataset.n)>1&&topOf(first)>-innerHeight*2;first=sections()[0])keepPosition(()=>first.insertAdjacentHTML('beforebegin',surahPart(Number(first.dataset.n)-1)))
+ // 오래 이어 읽어도 무거워지지 않게 멀어진 장은 떼어 낸다.
+ for(let all=sections();all.length>10&&all[0].getBoundingClientRect().bottom<-innerHeight*4;all=sections())keepPosition(()=>all[0].remove())
+ for(let all=sections();all.length>10&&topOf(all.at(-1))>innerHeight*5;all=sections())all.at(-1).remove()
+}
+let pressed=false
+addEventListener('touchstart',()=>{pressed=true},{passive:true})
+for(const type of ['touchend','touchcancel'])addEventListener(type,e=>{pressed=e.touches.length>0;if(!pressed){clearTimeout(idle);idle=setTimeout(extendUp,140)}},{passive:true})
+function rebuild(){
  closeNote();away=false
+ const list=sections().map(x=>Number(x.dataset.n)),n=current
+ keepPosition(()=>{notes=[];main.innerHTML=list.map(surahPart).join('');enter(n);syncTools()})
+ extendDown();extendUp();remember()
+}
+function render(){
+ closeNote();closePicker();away=false
+ const from=current
+ clearTimeout(idle);anchor=null
  current=0;verses=[];$('#progress').style.width='0'
 
- nav.innerHTML='';notes=[];if(preserve!==true)scrollTo(0,0)
+ nav.innerHTML='';notes=[];noteBase=0;scrollTo(0,0)
  $('#readingTools').hidden=true;$('#readingTools').classList.remove('tucked');distance=0;lastY=scrollY
+ if(from&&find.value.trim()&&!searchFrom){
+  // 찾기를 그만두면 읽던 자리로 돌아오도록 주소에 절까지 적어 둔다.
+  searchFrom=from
+  if(store.qLast)history.replaceState(null,'','#'+store.qLast)
+ }
+ if(!find.value.trim()){searchFrom=0;scoped=false}
+ shown=location.hash
  let hash=location.hash.slice(1),[n,v]=hash.split(':').map(Number),b=books[n-1],q=find.value.trim().normalize('NFC')
  $('#home').className=!hash?'active':''
  $('#marks').className=hash==='marks'?'active':''
  setTitle(q?'검색':b?n+'장 '+b.name:hash==='marks'?'북마크':'꾸란 새번역')
  $('#title').disabled=!q&&!hash
+ $('#title').setAttribute('aria-expanded','false')
  const asked=q.match(/^(?:주즈|juz)\s*(\d{1,2})$/i)||q.match(/^(\d{1,2})\s*주즈$/)
  if(asked&&juz[asked[1]-1]){const [a,c]=juz[asked[1]-1];return results(index.filter(r=>r.n===a&&r.v===c),'')}
- if(q)return results(index.filter(r=>q===r.n+':'+r.v||r.t.includes(q)||(!/^\d+$/.test(q)&&books[r.n-1].title.includes(q)&&r.v===1)||q===String(r.n)&&r.v===1),'검색 결과가 없어요.')
+ if(q)return results(index.filter(r=>q===r.n+':'+r.v||r.t.includes(q)||(!/^\d+$/.test(q)&&books[r.n-1].title.includes(q)&&r.v===1)||q===String(r.n)&&r.v===1),'검색 결과가 없어요.',q)
  if(hash==='intro')return introPage()
  if(hash==='marks')return results(index.filter(r=>marks.includes('quran:'+r.n+':'+r.v)),'본문의 절 번호를 누르면 여기에 저장돼요.')
  if(!b){
@@ -522,38 +705,41 @@ function render(preserve=false){
  const resume='<button class="resume" data-go="'+last+':'+verse+'"><img alt="" src="icon.png"><span><small>'+(store.qLast?'이어 읽기':'첫 장 읽기')+'</small><b>'+last+'장 '+esc(books[last-1].name)+' · '+verse+'절</b></span><i aria-hidden="true">›</i></button>'
  const introLink='<button class="introLink" data-go="intro"><strong>서론</strong><span>번역 원칙과 작업의 기록</span><b>›</b></button>'
  const tabs='<div class="segments" id="views" role="group" aria-label="찾아가기">'+Object.entries(views).map(([k,label])=>'<button data-view="'+k+'" aria-pressed="'+(k===view)+'">'+label+'</button>').join('')+'</div>'
- main.innerHTML=resume+introLink+tabs+(view==='juz'?juzView():view==='verse'?verseView(last,verse):surahView())
+ main.innerHTML=resume+recentView(store.qLast?last:0)+introLink+tabs+(view==='juz'?juzView():view==='journey'?journeyView():view==='verse'?verseView(last,verse):surahView())
  if(view==='surah')$('#sort').onchange=e=>{sort=store.qSort=e.target.value;keepScroll(render);if(pointer==='key')$('#sort').focus({preventScroll:true})}
  if(view==='verse')$('.pick').onchange=e=>{picked=Number(e.target.value);keepScroll(render)}
- if(locate){
-  const el=main.querySelector('.grid [data-go="'+locate+'"]')
-  el.classList.add('here');el.scrollIntoView({block:'center'});el.focus({preventScroll:true})
-  locate=0
+ if($('#restart'))$('#restart').onclick=()=>{
+  if(!confirm('읽은 기록을 모두 지울까요? 북마크와 읽던 자리는 그대로 남아요.'))return
+  readLog={};readSets.clear();store.qRead='{}';keepScroll(render)
  }
  return}
 
- syncChapters(n);syncTools()
- let html='<article class="'+(dual?'parallel':'single')+'"><h2><b lang="ar" dir="rtl">'+arabic(b)+'</b>'+esc(b.name)+'<small>'+esc(b.title.split('(')[0])+' · '+counts[n-1]+'절</small></h2>'
- html+=lines(b,n,dual)
- main.innerHTML=html+'</article><footer>'+(n>1?'<button data-go="'+(n-1)+'">‹ 이전 장</button>':'<button data-go="intro">‹ 서론</button>')+'<button data-go="">목차</button>'+(n<114?'<button data-go="'+(n+1)+'">다음 장 ›</button>':'')+'</footer>'+noteList(b.credit)
- current=n;picked=0;verses=[...main.querySelectorAll('.verse')]
- verses.forEach(el=>el.setAttribute('aria-pressed',el.classList.contains('saved')))
- const target=$('#v'+v)
- if(target&&preserve!==true){target.classList.add('hit');target.scrollIntoView();document.fonts.ready.then(()=>{if(target.isConnected){target.scrollIntoView();lastY=scrollY;distance=0;$("#readingTools").classList.remove("tucked");remember()}})}
+ main.innerHTML=surahPart(n)
+ enter(n);syncTools();extendDown()
+ const target=document.getElementById('v'+n+'-'+v)
+ if(target)target.classList.add('hit')
+ const settle=()=>{(target||$('.surah[data-n="'+n+'"]')).scrollIntoView();takeAnchor();lastY=scrollY;distance=0}
+ settle();extendUp();settle()
  remember()
 }
 document.onclick=e=>{
+ // 주석 목록을 펴고 접을 때는 누른 자리를 붙든다.
+ const fold=e.target.closest('.notes summary')
+ if(fold){fold.id='fold';anchor={id:'fold',top:topOf(fold)};setTimeout(()=>{fold.removeAttribute('id');takeAnchor()},300)}
  let el=e.target.closest('button,sup');if(!el)return
  let d=el.dataset
  if('go'in d)go(d.go)
  if(d.view){view=store.qView=d.view;keepScroll(render)}
- if(el.id==='title'){if(current){locate=current;view='surah'}go()}
+ if(el.id==='title')picker.hidden?openPicker():closePicker(true)
+ if(d.pick){pickTab=d.pick;openPicker()}
+ if('scope'in d){scoped=!!d.scope;render()}
  if(d.note)pointer==='mouse'?toList(el):el===openSup?closeNote():openNote(el)
  if(d.back)toText(Number(d.back))
  if(d.mark&&e.timeStamp-closedAt>400){marks=marks.filter(x=>x!==d.mark);if(el.classList.toggle('saved'))marks.push(d.mark);el.setAttribute('aria-pressed',el.classList.contains('saved'));store.qBookmarks=JSON.stringify(marks)}
 }
 find.oninput=render
 find.onkeydown=e=>{if(e.key==='Escape'){find.value='';header.classList.remove('searching');find.blur();render();return}if(e.key==='Enter')$('.result')?.click()}
+history.scrollRestoration='manual'
 window.onhashchange=()=>{find.value='';render()}
 render()
 for(const f of new Set([cfg.face,cfg.nameFace]))if(f!=='italic')useFace(f)
