@@ -1,4 +1,4 @@
-# 푸시하면 프로젝트 보드(AdamHajinJoo/ProjectBoard)가 커밋 날짜와 순서를 바로 다시 읽게 한다.
+# 푸시하면 프로젝트 보드가 커밋 날짜와 순서를 바로 다시 읽게 한다.
 # BOARD_DISPATCH_TOKEN: ProjectBoard 저장소의 Actions(쓰기)만 허용한 fine-grained 토큰.
 name: Notify project board
 on: push
@@ -16,4 +16,4 @@ jobs:
           GH_TOKEN: ${{ secrets.BOARD_DISPATCH_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo '::warning::BOARD_DISPATCH_TOKEN secret is not set'; exit 0; fi
-          gh api -X POST repos/AdamHajinJoo/ProjectBoard/actions/workflows/commit-times.yml/dispatches -f ref=main
+          gh api -X POST repos/$GITHUB_REPOSITORY_OWNER/ProjectBoard/actions/workflows/commit-times.yml/dispatches -f ref=main
