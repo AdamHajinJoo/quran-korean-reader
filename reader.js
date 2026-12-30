@@ -528,14 +528,14 @@ function introPage(){
  if(typeof intro==='undefined'){main.innerHTML='<p>Update.command를 실행하면 서론이 추가돼요.</p>';return}
  const md=t=>inline(t,intro).replace(/\[\[S(\d{3}) ([^\]]+)\]\]/g,(_,id,name)=>'<a href="#'+Number(id)+'">'+name+'</a>').replace(/==(.+?)==/g,'<mark>$1</mark>')
  let html='<article class="intro">',list='',table=false
- const close=()=>{if(list)html+='</'+list+'>';if(table)html+='</tbody></table></div>';list='';table=false}
+ const close=()=>{if(list)html+='</'+list+'>';if(table)html+='</tbody></table></div></div>';list='';table=false}
  for(const raw of intro.body.split('\n')){
   const t=raw.trim()
   if(t.startsWith('|')){
    const cells=t.slice(1,-1).split('|').map(c=>c.trim())
    if(cells.every(c=>/^:?-+:?$/.test(c)))continue
    const tag=table?'td':'th'
-   if(!table)html+='<div class="scrollTable" tabindex="0"><table><thead>'
+   if(!table)html+='<div class="field tableBox"><div class="scrollTable" tabindex="0"><table><thead>'
    html+='<tr>'+cells.map(c=>'<'+tag+'>'+md(c)+'</'+tag+'>').join('')+'</tr>'
    if(!table)html+='</thead><tbody>'
    table=true;continue
@@ -569,7 +569,7 @@ function surahView(){
 }
 function verseView(last,verse){
  const n=picked||last
- return '<select class="pick" aria-label="수라 고르기">'+books.map((x,i)=>'<option value="'+(i+1)+'"'+(i+1===n?' selected':'')+'>'+(i+1)+'장 '+esc(x.name)+' · '+counts[i]+'절</option>').join('')+'</select><div class="numbers">'+Array.from({length:counts[n-1]},(_,i)=>{
+ return '<span class="field pickBox"><select class="pick" aria-label="수라 고르기">'+books.map((x,i)=>'<option value="'+(i+1)+'"'+(i+1===n?' selected':'')+'>'+(i+1)+'장 '+esc(x.name)+' · '+counts[i]+'절</option>').join('')+'</select></span><div class="numbers">'+Array.from({length:counts[n-1]},(_,i)=>{
   const v=i+1,state=(marks.includes('quran:'+n+':'+v)?'saved ':'')+(n===last&&v===verse?'here':'')
   return '<button data-go="'+n+':'+v+'" class="'+state+'" aria-label="'+n+'장 '+v+'절">'+v+'</button>'
  }).join('')+'</div>'
