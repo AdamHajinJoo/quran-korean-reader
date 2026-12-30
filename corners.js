@@ -1,7 +1,7 @@
 // 모서리 곡선. 곡률이 변에서 0으로 시작해 길이 L 동안 11차 smoothstep으로 k까지 오르고,
 // 원호로 돈 다음 반대쪽 변으로 같은 방식으로 내려온다. 길이는 모두 반지름 r=1 기준이다.
 //  S(u) = 462u⁶ − 1980u⁷ + 3465u⁸ − 3080u⁹ + 1386u¹⁰ − 252u¹¹
-//  L긴변 = 1.68 − 0.6·L짧은변 (L짧은변 0~1.05). k는 원호 중심이 긴 변에서 1만큼 떨어지는 값(카드 1.011, 알약 1.028)
+//  L긴변은 늘 1.05, L짧은변은 자리에 따라 0(알약)~1.05(카드). k는 원호 중심이 긴 변에서 1만큼 떨어지는 값 1.011
 (()=>{
 const turn=u=>u**7*(66-u*(247.5-u*(385-u*(308-u*(126-21*u))))) // S의 적분
 const solve=(low,high,over)=>{for(let i=0;i<22;i++){const mid=(low+high)/2;if(over(mid))high=mid;else low=mid}return low}
@@ -17,18 +17,18 @@ function ramp(L,k,steps=6){
  return points
 }
 // k는 L에 따라 매끄럽게 변하므로 0.04마다 한 번만 풀고 사이는 이어 쓴다.
-const peaks=Array.from({length:44},(_,i)=>solve(.99,1.2,k=>{const [,y,a]=ramp(i*.04,k).at(-1);return y+Math.cos(a)/k<1}))
-const peak=L=>{const i=Math.min(42,Math.floor(L/.04));return peaks[i]+(peaks[i+1]-peaks[i])*(L/.04-i)}
+const peaks=Array.from({length:28},(_,i)=>solve(.99,1.2,k=>{const [,y,a]=ramp(i*.04,k).at(-1);return y+Math.cos(a)/k<1}))
+const peak=L=>{const i=Math.min(26,Math.floor(L/.04));return peaks[i]+(peaks[i+1]-peaks[i])*(L/.04-i)}
 const center=(L,k)=>{const [x,y,a]=ramp(L,k).at(-1);return [x-Math.sin(a)/k,y+Math.cos(a)/k]}
 // 두 변에서 쓸 수 있는 길이(long, short)에 맞는 모서리 하나. 긴 변이 x축, 꼭짓점이 원점이다.
 const shapes=new Map()
 function corner(long,short){
- long=Math.min(long,1.82);short=Math.min(short,1.53)
+ long=Math.min(long,1.53);short=Math.min(short,1.53)
  const id=long.toFixed(3)+' '+short.toFixed(3)
  if(shapes.has(id))return shapes.get(id)
- const b=short>=1.53?1.05:solve(0,1.05,L=>center(L,peak(1.68-.6*L))[0]+1>short)
+ const b=short>=1.53?1.05:solve(0,1.05,L=>center(L,peak(1.05))[0]+1>short)
  const reach=(L,k=peak(L))=>center(L,k)[0]+center(b,k)[1]
- let a=1.68-.6*b
+ let a=1.05
  if(reach(a)>long)a=solve(0,a,L=>reach(L)>long)
  const k=peak(a),near=ramp(a,k),far=ramp(b,k),[cx]=center(a,k),[fy,fx]=center(b,k)
  const width=cx+fx,height=fy+1
