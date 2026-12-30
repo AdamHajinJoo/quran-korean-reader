@@ -565,7 +565,7 @@ let sort=Object.hasOwn(sorts,store.qSort)?store.qSort:'number'
 function surahView(){
  const options=Object.entries(sorts).map(([k,[label]])=>'<option value="'+k+'"'+(k===sort?' selected':'')+'>'+label+'</option>').join('')
  const about=sort==='revealed'?'<p class="orderNote">각 장의 첫 절이 내려온 때를 기준으로 한 전통적인 순서예요. 자료에 따라 조금씩 달라요.</p>':''
- return '<div id="tools"><h2>수라 <small>114장</small></h2><select id="sort" aria-label="정렬 순서">'+options+'</select></div>'+about+'<div class="grid">'+books.map((x,i)=>({x,i})).sort(sorts[sort][1]).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절'+(sort==='revealed'?' · '+x.order+'번째 계시':'')+'</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'
+ return '<div id="tools"><h2>수라 <small>114장</small></h2><select id="sort" aria-label="정렬 순서">'+options+'</select></div><div class="grid">'+books.map((x,i)=>({x,i})).sort(sorts[sort][1]).map(({x,i})=>'<button data-go="'+(i+1)+'"><small>'+(i+1)+'</small><div><strong>'+esc(x.name)+'</strong><span>'+counts[i]+'절'+(sort==='revealed'?' · '+x.order+'번째 계시':'')+'</span></div><b lang="ar" dir="rtl">'+arabic(x)+'</b></button>').join('')+'</div>'+about
 }
 function verseView(last,verse){
  const n=picked||last
