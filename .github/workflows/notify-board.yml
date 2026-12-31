@@ -1,15 +1,63 @@
-# 푸시하면 프로젝트 보드가 커밋 날짜와 순서를 바로 다시 읽게 한다.
+# main에 올리면 버전을 매기고, 프로젝트 보드가 커밋 날짜와 버전을 바로 다시 읽게 한다. 다섯 저장소가 같은 파일을 쓴다.
+# 버전은 태그 v0.4.1과 릴리스 "0.4.1 시기 이름"이다.
+#   맨 앞: 출시 전 0, 출시하면 1. 하진 님이 정할 때만 직접 릴리스를 만들어 올린다.
+#   가운데: 개선의 주제가 바뀔 때. 커밋 본문에 "시기: 이름" 한 줄이 있으면 올린다.
+#   끝: 같은 시기 안에서 작업한 날(한국 시간)이 하루 늘 때. 같은 날 더 올린 것은 그날 버전에 합친다.
+#   문서와 .github만 바꾼 것은 세지 않는다.
 # BOARD_DISPATCH_TOKEN: ProjectBoard 저장소의 Actions(쓰기)만 허용한 fine-grained 토큰.
 name: Notify project board
-on: push
+on:
+  push:
+    branches: ['**']
 permissions: {}
-concurrency:
-  group: notify-project-board
-  cancel-in-progress: true
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: version
+    steps:
+      - name: Number this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          last=$(gh api "$api/tags?per_page=100" --jq '[.[].name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] | max_by(ltrimstr("v") | split(".") | map(tonumber)) // ""')
+          if [ -z "$last" ]; then echo 'No version tag yet'; exit 0; fi
+          # 겹쳐 돌아도 언제나 지금 main까지 센다.
+          head=$(gh api "$api/commits/main" --jq .sha)
+          gh api "$api/compare/$last...$head" > compare.json
+          if [ "$(jq -r .status compare.json)" != ahead ]; then echo "Nothing new after $last"; exit 0; fi
+          if jq -e '.files | length > 0 and all(.filename | test("^([.]github/|docs/|[^/]+[.]md$)"))' compare.json > /dev/null; then echo 'Only documents changed'; exit 0; fi
+          gh api "$api/releases/tags/$last" > release.json
+          theme=$(jq -r '.name | sub("^[0-9.]+ *"; "")' release.json)
+          day=$(TZ=Asia/Seoul date -d "$(jq -r .published_at release.json)" +%F)
+          today=$(TZ=Asia/Seoul date +%F)
+          new=$(jq -r '[.commits[].commit.message | split("\n")[] | select(test("^시기: *[^ ]")) | sub("^시기: *"; "") | rtrimstr("\r")] | last // ""' compare.json)
+          jq -r '.commits[] | select(.parents | length < 2) | "- " + (.commit.message | split("\n")[0])' compare.json > notes.md
+          IFS=. read -r major minor patch <<< "${last#v}"
+          if [ -z "$new" ] && [ "$day" = "$today" ]; then
+            # 오늘 만든 버전에 합친다. 태그를 지금 커밋으로 옮기고 바뀐 점을 덧붙인다.
+            gh api -X PATCH "$api/git/refs/tags/$last" -f sha="$head" -F force=true --silent
+            jq --rawfile n notes.md '{body: ((.body // "" | sub("### 커밋 [0-9]+개"; "### 커밋") | sub("\\s+$"; "")) + "\n" + $n)}' release.json | gh api -X PATCH "$api/releases/$(jq .id release.json)" --input - --silent
+            echo "Added to $last"; exit 0
+          fi
+          if [ -n "$new" ]; then theme=$new; minor=$((minor + 1)); patch=0; else patch=$((patch + 1)); fi
+          v="$major.$minor.$patch"
+          jq -n --arg v "$v" --arg theme "$theme" --arg sha "$head" --arg day "$today" --rawfile n notes.md \
+            '{tag_name: ("v" + $v), target_commitish: $sha, name: ($v + " " + $theme), body: ($day + "\n\n### 커밋\n\n" + $n), make_latest: "true"}' | gh api "$api/releases" --input - --silent
+          echo "Released v$v $theme"
   notify:
+    needs: version
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    concurrency:
+      group: notify-project-board
+      cancel-in-progress: true
     steps:
       - name: Start the board update
         env:
